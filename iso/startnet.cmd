@@ -45,15 +45,19 @@ if not defined WinUser goto AskUserName
 
 :: 1-20 characters: letters, digits, dot, underscore, hyphen. Keeps the name safe to
 :: substitute into the answer file below and valid as a Windows account name.
+:: Setup's WinPE has no findstr, so every allowed character is removed from a copy of
+:: the name (substitution ignores case); anything left over is not allowed.
 setlocal EnableDelayedExpansion
-> "%SystemDrive%\Windows\Temp\WinDotsUser.txt" echo(!WinUser!
-endlocal
-findstr /r /x /c:"[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*" "%SystemDrive%\Windows\Temp\WinDotsUser.txt" >nul
-if errorlevel 1 (
+set "Rest=!WinUser!"
+for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 . _ -) do (
+    if defined Rest set "Rest=!Rest:%%c=!"
+)
+if defined Rest (
+    endlocal
     echo   Use only letters, digits, dot, underscore and hyphen.
     goto AskUserName
 )
-del "%SystemDrive%\Windows\Temp\WinDotsUser.txt" >nul 2>&1
+endlocal
 
 if not "%WinUser:~20,1%"=="" (
     echo   20 characters at most.
@@ -114,10 +118,12 @@ set "Answer=%SystemDrive%\Windows\Temp\autounattend.xml"
 
 :: Find the drive Windows was installed to: Setup caches the answer file, run ID and
 :: all, in the new OS's Panther folder. Other disks with Windows on them never match.
+:: find, not findstr: Setup's WinPE only has find. The brackets make the match exact, so
+:: a run ID that merely starts with this one doesn't count.
 set "OSDRIVE="
 for %%a in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
-    if not defined OSDRIVE (
-        findstr /m /c:"WinDots run %RunId%" "%%a:\Windows\Panther\unattend.xml" >nul 2>&1 && set "OSDRIVE=%%a"
+    if not defined OSDRIVE if exist "%%a:\Windows\Panther\unattend.xml" (
+        find "(WinDots run %RunId%)" "%%a:\Windows\Panther\unattend.xml" >nul 2>&1 && set "OSDRIVE=%%a"
     )
 )
 

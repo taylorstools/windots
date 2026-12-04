@@ -114,8 +114,11 @@ phases and task scripts the same way. So:
 - **Windows PowerShell 5.1** for everything that runs on the installed OS and for the ISO
   builder. No PS 6+/7+ syntax or cmdlets (`??`, ternaries, `-AsHashtable`, etc.).
 - **Setup's WinPE has no PowerShell or .NET.** Anything that runs there is batch
-  (`startnet.cmd`) and can only use what Setup's `boot.wim` includes (DISM, `reg`,
-  `fsutil`, `wpeutil`).
+  (`startnet.cmd`) and can only use what Setup's `boot.wim` includes. It has `find`,
+  `fsutil`, `ping`, `reg`, `wpeutil`, `wpeinit`, `xcopy`, `robocopy`, `diskpart`, DISM,
+  `netsh`, `bcdedit` and `bcdboot`, but **no `findstr`, `timeout`, `choice`, `more`,
+  `sort` or `where`**. Check the list (`7z l -ba boot.wim`, the Setup index) before
+  calling anything else; prefer cmd built-ins.
 - Offline registry edits: HKLM through the image's `Windows\System32\Config\SOFTWARE` /
   `SYSTEM` hives, HKCU through `Users\Default\NTUSER.DAT` (applies to new profiles).
   `UsrClass.dat` (`HKCU\Software\Classes`) doesn't exist offline, so those values go in
