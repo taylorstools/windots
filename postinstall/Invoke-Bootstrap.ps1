@@ -30,7 +30,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-03
+    Last Updated: 2026-12-04
 
     Logs to ProgramData\WinDots\Logs\Phase1 <time>.log. Requires Windows PowerShell 5.1,
     run elevated.
@@ -252,7 +252,7 @@ Write-Step "Online." -TextColor Green
 Update-WinDotsModule
 
 if (-not (Invoke-GitHubScript -File "postinstall/Start-Phase1.ps1")) {
-    Exit-WinDots -Message "Could not download Start-Phase1.ps1 from GitHub ($(Resolve-WinDotsBranch))."
+    Exit-WinDots -Message "Could not download Start-Phase1.ps1 from GitHub."
 }
 
 #endregion Start Phase 1

@@ -57,12 +57,6 @@ Fully reproducible and scripted Windows installation, because I got sick of rein
    iwr -useb https://raw.githubusercontent.com/taylorstools/windots/main/New-WinDotsISO.ps1 | iex
    ```
 
-   To build from a test branch instead of `main` (the build and every install from that ISO then fetch from it):
-
-   ```powershell
-   $WinDotsBranch = "test"; iwr -useb https://raw.githubusercontent.com/taylorstools/windots/test/New-WinDotsISO.ps1 | iex
-   ```
-
 ## Installing Windows
 
 Boot the WinDots USB. The command window asks for:

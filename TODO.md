@@ -4,12 +4,12 @@ The NTLite preset (`WinDots-NTLitePreset.xml`) only handles removals, compatibil
 
 The complete set of values is at the bottom of this file under **Full registry values** in `.reg` format (it replaces the old `WinDots-26H2Pro.reg`).
 
-## Status (2026-12-03, branch `postinstall`)
+## Status (2026-12-04)
 
 Implemented, needs a test build on the VM and on real hardware:
 
-- `New-WinDotsISO.ps1`: Pro or LTSC (single index used whatever its name), UAC change removed, `iso/WinDots.reg` imported into SOFTWARE/SYSTEM/Default user, taskbar layout (Explorer, Notepad, Terminal (Admin), PowerShell ISE (Admin), Claude, VSCodium, Obsidian, Audacity, Firefox, Chrome), bootstrap baked into `ProgramData\WinDots`, LTSC key removed for other editions and the generic Pro key (`VK7JG-NPHTM-C97JM-9MPGT-3V66T`) added in the windowsPE pass for Pro, empty `AppAssociations.xml` skipped, `$WinDotsBranch` test-branch support.
-- `iso/WinDots.reg`: the full registry block below plus every "offline" item in this file, `UserPreferencesMask` (`90 32 07 80 10 00 00 00`), small taskbar buttons (`TaskbarSize` = 1) and the Copilot key opening Claude (`SetCopilotHardwareKey`). Phase 1 imports the branch's current copy again at runtime, key by key.
+- `New-WinDotsISO.ps1`: Pro or LTSC (single index used whatever its name), UAC change removed, `iso/WinDots.reg` imported into SOFTWARE/SYSTEM/Default user, taskbar layout (Explorer, Notepad, Terminal (Admin), PowerShell ISE (Admin), Claude, VSCodium, Obsidian, Audacity, Firefox, Chrome), bootstrap baked into `ProgramData\WinDots`, LTSC key removed for other editions and the generic Pro key (`VK7JG-NPHTM-C97JM-9MPGT-3V66T`) added in the windowsPE pass for Pro, empty `AppAssociations.xml` skipped. Everything comes from `main`; there is no test-branch switch.
+- `iso/WinDots.reg`: the full registry block below plus every "offline" item in this file, `UserPreferencesMask` (`90 32 07 80 10 00 00 00`), small taskbar buttons (`TaskbarSize` = 1) and the Copilot key opening Claude (`SetCopilotHardwareKey`). Phase 1 imports main's current copy again at runtime, key by key.
 - `startnet.cmd`: USB found by `\WinDots\autounattend.xml`, OS drive found by a run ID in the cached answer file (first match, no more "last match"), username and password prompts, passwords with leading `=`/space/`"` written correctly.
 - `autounattend.xml`: username placeholder, no password, one auto sign-in, `/IMAGE/INDEX` 1, starts post-install.
 - Post-install: `Invoke-Bootstrap.ps1` (drivers, Wi-Fi, network), `Start-Phase1.ps1` (WinDots.reg again, Windows activation with a firmware-key fallback, running-OS settings, PS remoting, firewall scoping, Terminal (Admin) with Terminal's own icon, PowerShell ISE (Admin), Boot to NixOS with `postinstall/Icons/NixOS.ico`, NAS task), `Start-Phase2.ps1` (winget apps incl. Claude, VSCodium, Obsidian, AutoHotkey, topgrade, NVCleanstall, then BitLocker TPM+PIN with PIN = password, recovery key on screen, password, permanent autologon via the module's LSA-secret `Enable-AutoLogon` instead of Sysinternals Autologon).
@@ -50,7 +50,7 @@ Notes:
 - That makes `Download-PostInstallScript.bat` redundant: fold it into this script, or keep the `.bat` as a thin launcher if something needs a `.cmd` entry point. Either way the local part must stay small and stable, since changing it means rebuilding the ISO.
 - How it starts: a `FirstLogonCommands` entry in `autounattend.xml` (or a shortcut placed in the all-users Startup folder offline that the script removes when done). Nothing launches post-install today.
 - The local copy is whatever was on `main` when the ISO was built; the rest is whatever is on `main` at install time. Keep the hand-off between them simple (e.g. it just downloads and runs `postinstall/Run-PostInstallScript.ps1`) so the two can't drift apart.
-- Runtime fetch means a broken push to `main` breaks the next install. Optional: a `-Branch` parameter (default `main`) in `Save-GitHubFile` / the URLs, so a test branch can be used on the VM first.
+- Runtime fetch means a broken push to `main` breaks the next install. Decided: `main` only, no test-branch switch; try changes on the VM.
 - Store **no** secrets in anything fetched from the repo (it's public); credentials stay prompted at runtime (`Get-Credential`, `Read-Host -AsSecureString`).
 
 ## Settings to add

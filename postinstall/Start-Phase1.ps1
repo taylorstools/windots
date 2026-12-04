@@ -9,7 +9,7 @@
     its trap.
 
     Settings that can be made offline are in iso/WinDots.reg, which New-WinDotsISO.ps1
-    imports into the image. This script imports the branch's current copy again into the
+    imports into the image. This script imports main's current copy again into the
     running system, so a change pushed after the ISO was built still applies, then does
     what needs the running OS or the signed-in user's real profile:
 
@@ -31,7 +31,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-03
+    Last Updated: 2026-12-04
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -65,7 +65,7 @@ function Disable-WinDotsScheduledTask {
 function Import-WinDotsRegFile {
     <#
     .SYNOPSIS
-        Imports the branch's iso/WinDots.reg into the running system, one key at a time.
+        Imports main's iso/WinDots.reg into the running system, one key at a time.
 
     .DESCRIPTION
         The file New-WinDotsISO.ps1 imports offline, fetched again now. Its roots work as

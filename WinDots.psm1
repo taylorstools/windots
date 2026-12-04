@@ -142,53 +142,10 @@ function Wait-InternetConnectivity {
 
 #region GitHub
 
-function Get-WinDotsGitHubRepo {
-    <#
-    .SYNOPSIS
-        Returns the owner/name of the WinDots GitHub repo.
-
-    .EXAMPLE
-        $Repo = Get-WinDotsGitHubRepo
-    #>
-    [CmdletBinding()]
-    [OutputType([string])]
-    param()
-
-    "taylorstools/windots"
-}
-
-function Resolve-WinDotsBranch {
-    <#
-    .SYNOPSIS
-        Determines which GitHub branch to download files from.
-
-    .DESCRIPTION
-        Honors a pre-set $Global:WinDotsBranch first (set it before running
-        New-WinDotsISO.ps1 to build from a test branch). On an installed
-        WinDots PC it then reads HKLM:\SOFTWARE\WinDots\Branch, which
-        New-WinDotsISO.ps1 writes into the image when it builds from a branch
-        other than main. Defaults to "main".
-
-    .EXAMPLE
-        Resolve-WinDotsBranch
-    #>
-    [CmdletBinding()]
-    [OutputType([string])]
-    param()
-
-    if ($Global:WinDotsBranch) { return $Global:WinDotsBranch }
-
-    $Reg = Get-ItemProperty -Path "HKLM:\SOFTWARE\WinDots" -ErrorAction SilentlyContinue
-
-    if ($Reg -and $Reg.Branch) { return $Reg.Branch }
-
-    "main"
-}
-
 function Get-GitHubFileUri {
     <#
     .SYNOPSIS
-        Builds the raw.githubusercontent.com URL of a repo file on the active branch.
+        Builds the raw.githubusercontent.com URL of a repo file on main.
 
     .EXAMPLE
         Get-GitHubFileUri -File "postinstall/Start-Phase2.ps1"
@@ -200,7 +157,7 @@ function Get-GitHubFileUri {
         [string]$File
     )
 
-    "https://raw.githubusercontent.com/$(Get-WinDotsGitHubRepo)/$(Resolve-WinDotsBranch)/$File"
+    "https://raw.githubusercontent.com/taylorstools/windots/main/$File"
 }
 
 function Save-GitHubFile {
@@ -209,8 +166,8 @@ function Save-GitHubFile {
         Downloads one or more files from the WinDots GitHub repo.
 
     .DESCRIPTION
-        Downloads repo-relative files from the active branch
-        (Resolve-WinDotsBranch) to the given directory via Save-WebFile and
+        Downloads repo-relative files from main to the given directory via
+        Save-WebFile and
         returns the saved paths.
 
     .EXAMPLE
@@ -237,7 +194,7 @@ function Invoke-GitHubScript {
         Downloads a .ps1 script from the repo and runs it in the caller's scope.
 
     .DESCRIPTION
-        Fetches the script from the active branch, builds a scriptblock from
+        Fetches the script from main, builds a scriptblock from
         its content and runs it, optionally with $ArgumentList (a hashtable
         for named parameters or an array for positional ones). The script
         inherits the caller's functions and variables; variables it declares
@@ -336,9 +293,9 @@ function Update-WinDotsModule {
         Self-updates the local WinDots module from GitHub and re-imports it.
 
     .DESCRIPTION
-        The copy in ProgramData\WinDots is whatever was on the branch when the
+        The copy in ProgramData\WinDots is whatever was on main when the
         ISO was built. Once the PC is online, post-install calls this so the
-        rest of the run uses the module as it is on the branch now.
+        rest of the run uses the module as it is on main now.
 
     .EXAMPLE
         Update-WinDotsModule
@@ -352,7 +309,7 @@ function Update-WinDotsModule {
         # Called from inside the module, Import-Module loads into this module's
         # session state rather than the caller's unless -Global is given
         Import-Module -Name $ModulePath -Force -Global
-        Write-Step "Updated the WinDots module from GitHub ($(Resolve-WinDotsBranch))."
+        Write-Step "Updated the WinDots module from GitHub."
     }
 }
 
@@ -1506,8 +1463,8 @@ function Register-WinDotsPhase {
 
         Phase 1 is Invoke-Bootstrap.ps1, which New-WinDotsISO.ps1 baked into
         ProgramData\WinDots because it runs before there is a network.
-        Later phases are downloaded from postinstall/Start-Phase<N>.ps1 on the
-        active branch when they are registered, so the task always has a
+        Later phases are downloaded from postinstall/Start-Phase<N>.ps1 on main
+        when they are registered, so the task always has a
         script to run even if the network is slow after sign-in.
 
         -StartNow also starts the task immediately; the first-logon command in

@@ -22,28 +22,15 @@
     iwr -useb https://raw.githubusercontent.com/taylorstools/windots/main/New-WinDotsISO.ps1 |
         iex
 
-.EXAMPLE
-    To build from a test branch (every repo file, at build time and at install time, then
-    comes from that branch):
-
-    $WinDotsBranch = "test"
-    iwr -useb https://raw.githubusercontent.com/taylorstools/windots/test/New-WinDotsISO.ps1 |
-        iex
-
 .NOTES
     Author      : taylorstools
     Created     : 2025-11-11
-    Last Updated: 2026-12-03
+    Last Updated: 2026-12-04
 #>
 
 $ErrorActionPreference = "Stop"
 
 #region Import WinDots Module
-
-# Pinned for the whole build, so the build host's own HKLM:\SOFTWARE\WinDots is never read
-if (-not $Global:WinDotsBranch) {
-    $Global:WinDotsBranch = "main"
-}
 
 function Import-GitHubModule {
     [CmdletBinding()]
@@ -52,7 +39,7 @@ function Import-GitHubModule {
         [string[]]$Files
     )
 
-    $BaseUrl = "https://raw.githubusercontent.com/taylorstools/windots/$Global:WinDotsBranch"
+    $BaseUrl = "https://raw.githubusercontent.com/taylorstools/windots/main"
 
     foreach ($File in $Files) {
         $ModuleName = [System.IO.Path]::GetFileNameWithoutExtension($File)
@@ -86,8 +73,7 @@ function Import-OfflineRegistry {
         Loads the three offline hives, rewrites every key in the .reg file to point at them
         (HKLM\SOFTWARE, HKLM\SYSTEM\CurrentControlSet and HKCU), and runs reg import on the
         rewritten copy. Any other root stops the build, so nothing lands in the build host's
-        own registry. Also records the branch on the image when it is not main, so the
-        installed PC keeps fetching from the branch it was built from.
+        own registry.
     #>
     [CmdletBinding()]
     param(
@@ -152,11 +138,6 @@ function Import-OfflineRegistry {
 
         if ($LASTEXITCODE -ne 0) {
             throw "reg import of WinDots.reg failed (exit code $LASTEXITCODE). $($Output -join ' ')"
-        }
-
-        if ($Global:WinDotsBranch -ne "main") {
-            Set-RegValue -Path "HKLM:\$SoftwareHive\WinDots" -Name "Branch" -Value $Global:WinDotsBranch -Type String
-            Write-Step "Image will fetch post-install from the $Global:WinDotsBranch branch." -TextColor Yellow
         }
     }
     finally {

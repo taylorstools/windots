@@ -25,7 +25,7 @@ Files:
   and post-install.
 - `iso/`: `startnet.cmd`, `autounattend.xml` (template with `__WINDOTS_USERNAME__` and
   `__WINDOTS_RUNID__` placeholders), `WinDots.reg` (every offline registry value;
-  Phase 1 imports the branch's copy again at runtime), `TaskbarLayout.xml`,
+  Phase 1 imports main's copy again at runtime), `TaskbarLayout.xml`,
   `AppAssociations.xml`, `oscdimg.exe`.
 - `postinstall/`: `Invoke-Bootstrap.ps1` (baked into the image), `Start-Phase1.ps1`,
   `Start-Phase2.ps1`, `Scripts/` (what scheduled tasks run), `Icons/` (binary `.ico`
@@ -55,7 +55,7 @@ WinPE boots
      folder down, DPAPI-encrypts the staged password (Password.dat), drivers (folder
      picker + pnputil), Wi-Fi profile then deletes the credentials, waits for Internet,
      Update-WinDotsModule, then Invoke-GitHubScript postinstall/Start-Phase1.ps1 (same
-     scope): WinDots.reg again (current branch copy), Windows activation, running-OS
+     scope): WinDots.reg again (main's current copy), Windows activation, running-OS
      settings, tasks, shortcuts; Register-WinDotsPhase -Phase 2,
      Enable-AutoLogon -LogonCount 3 (blank password), reboot
   -> same task -> ProgramData\WinDots\Start-Phase2.ps1                           Phase 2
@@ -77,14 +77,12 @@ WinPE boots
 
 **Everything is fetched from GitHub at runtime.** `New-WinDotsISO.ps1` imports
 `WinDots.psm1` and downloads every repo file it uses from
-`raw.githubusercontent.com/taylorstools/windots/<branch>/...`, and post-install fetches its
+`raw.githubusercontent.com/taylorstools/windots/main/...`, and post-install fetches its
 phases and task scripts the same way. So:
 
 - Local, uncommitted or unpushed changes have no effect on a build or an install.
-- A push to `main` changes the next ISO build and the next install. Treat it as a deploy.
-- Branch: `Resolve-WinDotsBranch` returns `$Global:WinDotsBranch`, else
-  `HKLM:\SOFTWARE\WinDots\Branch` (written into the image when the ISO was built from a
-  branch other than `main`), else `main`. Test on a branch and the VM before `main`.
+- `main` is the only branch: there is no test-branch switch. A push to `main` changes the
+  next ISO build and the next install, so treat it as a deploy and try it on the VM.
 - The one exception is what runs before there is a network: `WinDots.psm1` and
   `postinstall/Invoke-Bootstrap.ps1` are copied into the image at build time.
   `Invoke-Bootstrap.ps1` updates the module from GitHub as soon as it is online. Keep the
