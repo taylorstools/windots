@@ -201,6 +201,7 @@ function Connect-StagedWiFi {
 
 #region Prerequisites
 
+Write-Banner
 Write-Heading "WinDots Post-Install - Phase 1"
 
 Confirm-Admin

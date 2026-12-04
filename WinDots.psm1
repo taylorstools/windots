@@ -354,6 +354,31 @@ function Save-WinDotsTaskScript {
 
 #region Console text
 
+function Write-Banner {
+    <#
+    .SYNOPSIS
+        Writes WINDOTS in block letters, three rows high.
+
+    .EXAMPLE
+        Write-Banner
+    #>
+    [CmdletBinding()]
+    param()
+
+    # Placeholders keep this file ASCII: # full block, ^ upper half block, _ lower half block
+    $Rows = @(
+        "#   # # #_ # #^^_ _^^_ ^#^ _^^^"
+        "# _ # # # ^# #  # #  #  #   ^^_"
+        "^^ ^^ ^ ^  ^ ^^^   ^^   ^  ^^^"
+    )
+
+    Write-Host ""
+    foreach ($Row in $Rows) {
+        $Row = $Row.Replace([char]"#", [char]0x2588).Replace([char]"^", [char]0x2580).Replace([char]"_", [char]0x2584)
+        Write-Host $Row -ForegroundColor Cyan
+    }
+}
+
 function Write-Heading {
     <#
     .SYNOPSIS

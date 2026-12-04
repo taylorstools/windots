@@ -144,7 +144,7 @@ Use the existing helpers instead of raw cmdlets where one fits:
 
 | Instead of | Use |
 | --- | --- |
-| `Write-Host` for headings/status | `Write-Heading`, `Write-Section`, `Write-Step` |
+| `Write-Host` for headings/status | `Write-Banner` (once, at the top of each entry script), `Write-Heading`, `Write-Section`, `Write-Step` |
 | `throw` / bare error text at the top level | `Show-Error` (`-ErrorRecord $_`) then `exit 1` |
 | `Invoke-WebRequest` | `Save-WebFile`; `Save-GitHubFile` for repo files |
 | `New-Item -ItemType Directory` | `New-Folder` |

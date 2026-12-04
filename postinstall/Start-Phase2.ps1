@@ -30,7 +30,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-03
+    Last Updated: 2026-12-04
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -392,6 +392,7 @@ function Show-RecoveryPassword {
 
 #region Prerequisites
 
+Write-Banner
 Write-Heading "WinDots Post-Install - Phase 2"
 
 Confirm-Admin

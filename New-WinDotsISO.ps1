@@ -155,6 +155,7 @@ function Import-OfflineRegistry {
 
 Clear-Host
 $Host.UI.RawUI.WindowTitle = "WinDots ISO Creation"
+Write-Banner
 Write-Heading "WinDots ISO Creation"
 
 Write-Section "Checking requirements..."
@@ -239,7 +240,7 @@ Get-WindowsImage -Mounted |
     Where-Object { $_.Path -like "$env:SystemDrive\ScratchDir-*" } |
     ForEach-Object {
         Write-Step "Discarding stale mount at $($_.Path)..." -TextColor Yellow
-        Dismount-WindowsImage -Path $_.Path -Discard -ErrorAction SilentlyContinue
+        Dismount-WindowsImage -Path $_.Path -Discard -ErrorAction SilentlyContinue | Out-Null
     }
 
 Clear-WindowsCorruptMountPoint | Out-Null
@@ -365,7 +366,7 @@ $IsLTSC = $OS.ImageName -match "LTSC"
 #region Mount Install.wim and Make Changes
 
 Write-Section "Mounting the Windows wim..."
-Mount-WindowsImage -ImagePath $ImagePath -Index 1 -Path $Workspace
+Mount-WindowsImage -ImagePath $ImagePath -Index 1 -Path $Workspace | Out-Null
 
 # Track commit state so the finally block only discards a still-mounted image
 $InstallCommitted = $false
@@ -431,7 +432,7 @@ try {
     Remove-SystemDrivePath -Drive $Workspace
 
     Write-Section "Saving changes and unmounting Windows wim..."
-    Dismount-WindowsImage -Path $Workspace -Save
+    Dismount-WindowsImage -Path $Workspace -Save | Out-Null
     $InstallCommitted = $true
 }
 catch {
@@ -440,7 +441,7 @@ catch {
 finally {
     if (-not $InstallCommitted) {
         Write-Step "Discarding changes and unmounting install.wim..." -TextColor Yellow
-        Dismount-WindowsImage -Path $Workspace -Discard -ErrorAction SilentlyContinue
+        Dismount-WindowsImage -Path $Workspace -Discard -ErrorAction SilentlyContinue | Out-Null
     }
 }
 
@@ -503,7 +504,7 @@ if ($BootImages.Count -gt 1) {
 #region Mount Boot.wim and Make Changes
 
 Write-Section "Mounting boot.wim..."
-Mount-WindowsImage -ImagePath $BootPath -Index 1 -Path $BootWorkspace
+Mount-WindowsImage -ImagePath $BootPath -Index 1 -Path $BootWorkspace | Out-Null
 
 $BootCommitted = $false
 $BootError     = $null
@@ -530,7 +531,7 @@ try {
     }
 
     Write-Section "Saving changes and unmounting modified boot.wim..."
-    Dismount-WindowsImage -Path $BootWorkspace -Save
+    Dismount-WindowsImage -Path $BootWorkspace -Save | Out-Null
     $BootCommitted = $true
 }
 catch {
@@ -539,7 +540,7 @@ catch {
 finally {
     if (-not $BootCommitted) {
         Write-Step "Discarding changes and unmounting boot.wim..." -TextColor Yellow
-        Dismount-WindowsImage -Path $BootWorkspace -Discard -ErrorAction SilentlyContinue
+        Dismount-WindowsImage -Path $BootWorkspace -Discard -ErrorAction SilentlyContinue | Out-Null
     }
 }
 

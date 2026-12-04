@@ -2,6 +2,21 @@
 setlocal EnableExtensions DisableDelayedExpansion
 wpeinit
 
+:: Banner. Setup's console understands VT color codes; the ESC character comes from
+:: the prompt's $E, so this file stays plain ASCII.
+title WinDots
+for /f "delims=#" %%e in ('"prompt #$E# & for %%e in (1) do rem"') do set "ESC=%%e"
+cls
+echo(
+echo(%ESC%[96m  __        ___       ____        _
+echo(  \ \      / (_)_ __ ^|  _ \  ___ ^| ^|_ ___
+echo(   \ \ /\ / /^| ^| '_ \^| ^| ^| ^|/ _ \^| __/ __^|
+echo(    \ V  V / ^| ^| ^| ^| ^| ^|_^| ^| (_) ^| ^|_\__ \
+echo(     \_/\_/  ^|_^|_^| ^|_^|____/ \___/ \__^|___/%ESC%[0m
+echo(
+echo(%ESC%[90m  ----------------------------------------%ESC%[0m
+echo(
+
 :: Delayed expansion stays off at the top level so "!" in typed passwords survives.
 :: It is only turned on, in short setlocal blocks, to write typed values out: delayed
 :: expansion never re-parses a value, so & < > | ^ % " in it are written as typed.
