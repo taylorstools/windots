@@ -1,0 +1,385 @@
+Windows Registry Editor Version 5.00
+
+; WinDots offline registry settings, imported into the mounted install.wim by New-WinDotsISO.ps1.
+; It rewrites the roots to the loaded offline hives before "reg import":
+;   HKEY_LOCAL_MACHINE\SOFTWARE\...                  -> the image's SOFTWARE hive
+;   HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\...  -> the image's SYSTEM hive, current control set
+;   HKEY_CURRENT_USER\...                            -> Users\Default\NTUSER.DAT (every new profile)
+; Any other root makes the build stop. Keep this file ASCII with CRLF line endings; the script
+; writes the rewritten copy as UTF-16 for reg.exe.
+; Start-Phase1.ps1 also downloads this file and imports it into the running system (HKCU =
+; the signed-in user), so a value pushed after the ISO was built still reaches the next
+; install. Every value must be safe to apply twice.
+; HKCU\Software\Classes values live in UsrClass.dat, which doesn't exist offline: those go in
+; post-install (Start-Phase1.ps1). Values UCPD blocks (TaskbarDa, Widgets feeds) are left out.
+
+; =====================================================================================
+; SOFTWARE
+; =====================================================================================
+
+; --- Start / search: no web results, no suggestions ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Search]
+"AllowCortana"=dword:00000000
+"DisableWebSearch"=dword:00000001
+"ConnectedSearchUseWeb"=dword:00000000
+"AllowCloudSearch"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\CloudContent]
+"DisableConsumerAccountStateContent"=dword:00000001
+"DisableSoftLanding"=dword:00000001
+
+; --- Copilot, Recall, Click to Do ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot]
+"TurnOffWindowsCopilot"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsAI]
+"DisableAIDataAnalysis"=dword:00000001
+"AllowRecallEnablement"=dword:00000000
+"TurnOffSavingSnapshots"=dword:00000001
+"DisableClickToDo"=dword:00000001
+
+; --- Telemetry / diagnostics / activity ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DataCollection]
+"AllowTelemetry"=dword:00000000
+"DisableOneSettingsDownloads"=dword:00000001
+"DoNotShowFeedbackNotifications"=dword:00000001
+"LimitDiagnosticLogCollection"=dword:00000001
+"LimitDumpCollection"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\System]
+"PublishUserActivities"=dword:00000000
+"UploadUserActivities"=dword:00000000
+"EnableSmartScreen"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo]
+"DisabledByGroupPolicy"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FindMyDevice]
+"AllowFindMyDevice"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Error Reporting]
+"Disabled"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\SQMClient\Windows]
+"CEIPEnable"=dword:00000000
+
+; --- Windows Update removed: stop driver/MRT offers if any WU client remains.
+;     Store-related WU policies are deliberately NOT set (they break Store downloads). ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
+"ExcludeWUDriversInQualityUpdate"=dword:00000001
+"SetDisableUXWUAccess"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU]
+"NoAutoUpdate"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DriverSearching]
+"DontSearchWindowsUpdate"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching]
+"SearchOrderConfig"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\MRT]
+"DontOfferThroughWUAU"=dword:00000001
+
+; No reserved update storage (~7 GB); must be set before first boot
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager]
+"ShippedWithReserves"=dword:00000000
+
+; Stop the update orchestrator reinstalling new Outlook / Dev Home
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\WindowsUpdate\Orchestrator\UScheduler\OutlookUpdate]
+"workCompleted"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\WindowsUpdate\Orchestrator\UScheduler\DevHomeUpdate]
+"workCompleted"=dword:00000001
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\WindowsUpdate\Orchestrator\UScheduler_Oobe\OutlookUpdate]
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\WindowsUpdate\Orchestrator\UScheduler_Oobe\DevHomeUpdate]
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Teams]
+"DisableInstallation"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Mail]
+"PreventRun"=dword:00000001
+
+; --- Edge removed: block reinstall of the browser, leave WebView2 allowed ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EdgeUpdate]
+"DoNotUpdateToEdgeWithChromium"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\EdgeUpdate]
+"InstallDefault"=dword:00000000
+"Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}"=dword:00000000
+"Install{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"=dword:00000001
+
+; --- Defender / Security Center leftovers ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender]
+"DisableAntiSpyware"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet]
+"SpynetReporting"=dword:00000000
+"SubmitSamplesConsent"=dword:00000002
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications]
+"DisableNotifications"=dword:00000001
+"DisableEnhancedNotifications"=dword:00000001
+
+; --- BitLocker: TPM+PIN at startup, enhanced (alphanumeric) PINs, pre-boot PIN entry on
+;     Modern Standby devices, XTS-AES 256, full drive ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FVE]
+"UseAdvancedStartup"=dword:00000001
+"EnableBDEWithNoTPM"=dword:00000000
+"UseTPM"=dword:00000002
+"UseTPMPIN"=dword:00000002
+"UseTPMKey"=dword:00000002
+"UseTPMKeyPIN"=dword:00000002
+"UseEnhancedPin"=dword:00000001
+"OSEnablePrebootInputProtectorsOnSlates"=dword:00000001
+"MinimumPIN"=dword:00000004
+"EncryptionMethodWithXtsOs"=dword:00000007
+"OSEncryptionType"=dword:00000001
+
+; --- Network hardening: no LLMNR, no NetBIOS name resolution, no Teredo, no WPAD ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient]
+"EnableMulticast"=dword:00000000
+"EnableNetbios"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\TCPIP\v6Transition]
+"Teredo_State"="Disabled"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp]
+"DisableWpad"=dword:00000001
+
+; --- No OEM companion apps / device metadata downloads ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Device Metadata]
+"PreventDeviceMetadataFromNetwork"=dword:00000001
+
+; --- Empty default Start pins ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PolicyManager\current\device\Start]
+"ConfigureStartPins"="{\"pinnedList\": [{}]}"
+
+; --- Lock screen off (straight to the sign-in prompt) ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Personalization]
+"NoLockScreen"=dword:00000001
+
+; --- Sign-in, UAC context, boot messages. UAC itself is left at the Windows default. ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System]
+"EnableLinkedConnections"=dword:00000001
+"VerboseStatus"=dword:00000001
+
+; Lets autologon work: "only allow Windows Hello sign-in for Microsoft accounts" off
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device]
+"DevicePasswordLessBuildVersion"=dword:00000000
+
+; Sudo in "new window" mode
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo]
+"Enabled"=dword:00000001
+
+; --- Explorer policies: Settings Home hidden, AutoRun off on every drive ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer]
+"SettingsPageVisibility"="hide:home"
+"NoDriveTypeAutoRun"=dword:000000ff
+"NoAutorun"=dword:00000001
+
+; --- Windows Script Host off; risky script types open in Notepad instead of running ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Script Host\Settings]
+"Enabled"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\htafile\shell\open\command]
+@="notepad.exe \"%1\""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\JSFile\shell\open\command]
+@="notepad.exe \"%1\""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\JSEFile\shell\open\command]
+@="notepad.exe \"%1\""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\VBSFile\shell\open\command]
+@="notepad.exe \"%1\""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\VBEFile\shell\open\command]
+@="notepad.exe \"%1\""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\WSFFile\shell\open\command]
+@="notepad.exe \"%1\""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\WSHFile\shell\open\command]
+@="notepad.exe \"%1\""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\SHCmdFile\shell\open\command]
+@="notepad.exe \"%1\""
+
+; --- Context menu entries (classic menu) ---
+; Folder background: Open in Terminal as administrator (UAC prompt; %V\. keeps drive roots quoted)
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\Background\shell\WinDotsTerminalAdmin]
+"MUIVerb"="Open in Terminal as administrator"
+"HasLUAShield"=""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\Background\shell\WinDotsTerminalAdmin\command]
+@="powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process -FilePath wt.exe -ArgumentList '-d \\\"%V\\.\\\"' -Verb RunAs\""
+
+; Folder background: copy the current folder's path
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\Background\shell\WinDotsCopyPath]
+"MUIVerb"="Copy folder path"
+"Icon"="imageres.dll,-5302"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\Directory\Background\shell\WinDotsCopyPath\command]
+@="powershell.exe -NoProfile -WindowStyle Hidden -Command \"Set-Clipboard -Value '%V'\""
+
+; .ps1: Run as administrator (a verb named runas elevates by itself)
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\SystemFileAssociations\.ps1\shell\runas]
+"MUIVerb"="Run as administrator"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\SystemFileAssociations\.ps1\shell\runas\command]
+@="powershell.exe -NoProfile -NoExit -ExecutionPolicy Bypass -File \"%1\""
+
+; .ps1: Open in PowerShell ISE as administrator
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\SystemFileAssociations\.ps1\shell\WinDotsIseAdmin]
+"MUIVerb"="Open in PowerShell ISE as administrator"
+"HasLUAShield"=""
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\SystemFileAssociations\.ps1\shell\WinDotsIseAdmin\command]
+@="powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process -FilePath powershell_ise.exe -ArgumentList '\\\"%1\\\"' -Verb RunAs\""
+
+; Any file or folder: Copy as path, always shown (not only with Shift)
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\AllFilesystemObjects\shell\windows.copyaspath]
+"CanonicalName"="{707C7BC6-685A-4A4D-A275-3966A5A3EFAA}"
+"CommandStateHandler"="{3B1599F9-E00A-4BBF-AD3E-B3F99FA87779}"
+"CommandStateSync"=""
+"Description"="@shell32.dll,-30406"
+"Icon"="imageres.dll,-5302"
+"InvokeCommandOnSelection"=dword:00000001
+"MUIVerb"="@shell32.dll,-30329"
+"VerbHandler"="{f3d06e7c-1e45-4a26-847e-f9fcdee59be0}"
+"VerbName"="copyaspath"
+
+; =====================================================================================
+; SYSTEM (CurrentControlSet is rewritten to the image's current control set)
+; =====================================================================================
+
+; Stop automatic device encryption so post-install can enable TPM+PIN itself (also a preset tweak)
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\BitLocker]
+"PreventDeviceEncryption"=dword:00000001
+
+; Firmware (WPBT) can't inject OEM installers at boot
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager]
+"DisableWpbtExecution"=dword:00000001
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment]
+"POWERSHELL_TELEMETRY_OPTOUT"="1"
+
+; No anonymous share enumeration; LSA protection without the UEFI lock
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Lsa]
+"RestrictAnonymous"=dword:00000001
+"RunAsPPL"=dword:00000002
+
+; Hibernation off before first boot (the preset removes Resume from Hibernate)
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power]
+"HibernateEnabled"=dword:00000000
+"HibernateEnabledDefault"=dword:00000000
+
+; No NTFS last-access timestamps (user-managed, disabled)
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem]
+"NtfsDisableLastAccessUpdate"=dword:80000001
+
+; Detailed blue screens
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CrashControl]
+"DisplayParameters"=dword:00000001
+"DisableEmoticon"=dword:00000001
+
+; Hardware clock as UTC, like Linux/NixOS
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\TimeZoneInformation]
+"RealTimeIsUniversal"=hex(b):01,00,00,00,00,00,00,00
+
+; =====================================================================================
+; Default user (HKEY_CURRENT_USER of every new profile)
+; =====================================================================================
+
+; --- Taskbar: search hidden, labels shown (never combine), no Copilot button ---
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Search]
+"SearchboxTaskbarMode"=dword:00000000
+"BackgroundAppGlobalToggle"=dword:00000000
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced]
+"TaskbarGlomLevel"=dword:00000002
+"MMTaskbarGlomLevel"=dword:00000002
+"ShowCopilotButton"=dword:00000000
+"Start_AccountNotifications"=dword:00000000
+"LastActiveClick"=dword:00000001
+"TaskbarAnimations"=dword:00000000
+"IconsOnly"=dword:00000000
+"ListviewAlphaSelect"=dword:00000001
+"ListviewShadow"=dword:00000001
+; Smaller taskbar buttons (Settings > Personalization > Taskbar > Taskbar behaviors)
+"TaskbarSize"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings]
+"TaskbarEndTask"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\Explorer]
+"DisableSearchBoxSuggestions"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsCopilot]
+"TurnOffWindowsCopilot"=dword:00000001
+
+; Copilot key (laptops that have one) opens Claude. Takes a packaged app's AUMID (Get-StartApps)
+[HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI]
+"SetCopilotHardwareKey"="Claude_pzs8sxrjxfjjc!Claude"
+
+; --- Content delivery / suggestions ---
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager]
+"SoftLandingEnabled"=dword:00000000
+"SubscribedContent-310093Enabled"=dword:00000000
+"SubscribedContent-338388Enabled"=dword:00000000
+"SubscribedContent-338389Enabled"=dword:00000000
+"SubscribedContent-353694Enabled"=dword:00000000
+"SubscribedContent-353696Enabled"=dword:00000000
+"RotatingLockScreenOverlayEnabled"=dword:00000000
+
+; --- Visual effects: Custom. UserPreferencesMask holds the checkboxes with no value of their
+;     own (menu/tooltip fades, combo/list box animation, pointer shadow); captured from a PC
+;     set up by hand to match TODO.md. ---
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects]
+"VisualFXSetting"=dword:00000003
+
+[HKEY_CURRENT_USER\Control Panel\Desktop\WindowMetrics]
+"MinAnimate"="0"
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM]
+"EnableAeroPeek"=dword:00000000
+"AlwaysHibernateThumbnails"=dword:00000000
+
+[HKEY_CURRENT_USER\Control Panel\Desktop]
+"UserPreferencesMask"=hex:90,32,07,80,10,00,00,00
+"DragFullWindows"="1"
+"FontSmoothing"="2"
+"JPEGImportQuality"=dword:00000064
+
+; --- Quality of life ---
+[HKEY_CURRENT_USER\Software\Microsoft\Clipboard]
+"EnableClipboardHistory"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize]
+"StartupDelayInMSec"=dword:00000000
+"WaitForIdleState"=dword:00000000
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\CabinetState]
+"FullPath"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\OperationStatusManager]
+"EnthusiastMode"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\NamingTemplates]
+"ShortcutNameTemplate"="\"%s.lnk\""
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer]
+"NoLowDiskSpaceChecks"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers]
+"DisableAutoplay"=dword:00000001
+
+[HKEY_CURRENT_USER\Software\Microsoft\Windows NT\CurrentVersion\Windows]
+"LegacyDefaultPrinterMode"=dword:00000001
+
+; Sticky Keys shortcut (Shift x5) off
+[HKEY_CURRENT_USER\Control Panel\Accessibility\StickyKeys]
+"Flags"="506"

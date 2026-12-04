@@ -3,25 +3,47 @@
     Creates a new WinDots Windows 11 ISO file.
 
 .DESCRIPTION
-    Asks user to select their NTLite Windows 11 ISO. From there, performs modifications
-    to the image to convert it to a WinDots ISO. Once complete, exports a new ISO to
-    user's Desktop.
+    Asks user to select their NTLite Windows 11 ISO (Pro or IoT Enterprise LTSC). From
+    there, performs modifications to the image to convert it to a WinDots ISO:
+
+    - install.wim: default app associations, the offline registry settings in
+      iso/WinDots.reg (SOFTWARE, SYSTEM and Default user hives), the taskbar layout, and
+      the first-logon bootstrap (WinDots.psm1 and postinstall/Invoke-Bootstrap.ps1 in
+      ProgramData\WinDots), which runs before there is a network.
+    - boot.wim: setup.exe renamed to setup-windots.exe, startnet.cmd swapped in.
+    - ISO: the answer file template as \WinDots\autounattend.xml, with the LTSC product
+      key removed for any other edition and the generic Pro key added for Pro.
+
+    Once complete, exports a new ISO to user's Desktop.
 
 .EXAMPLE
     Script is meant to be called like:
 
-    iwr -useb https://raw.githubusercontent.com/taylorstools/windots/main/New-ISO.ps1 |
+    iwr -useb https://raw.githubusercontent.com/taylorstools/windots/main/New-WinDotsISO.ps1 |
+        iex
+
+.EXAMPLE
+    To build from a test branch (every repo file, at build time and at install time, then
+    comes from that branch):
+
+    $WinDotsBranch = "test"
+    iwr -useb https://raw.githubusercontent.com/taylorstools/windots/test/New-WinDotsISO.ps1 |
         iex
 
 .NOTES
     Author      : taylorstools
     Created     : 2025-11-11
-    Last Updated: 2026-07-27
+    Last Updated: 2026-12-03
 #>
 
 $ErrorActionPreference = "Stop"
 
 #region Import WinDots Module
+
+# Pinned for the whole build, so the build host's own HKLM:\SOFTWARE\WinDots is never read
+if (-not $Global:WinDotsBranch) {
+    $Global:WinDotsBranch = "main"
+}
 
 function Import-GitHubModule {
     [CmdletBinding()]
@@ -30,7 +52,7 @@ function Import-GitHubModule {
         [string[]]$Files
     )
 
-    $BaseUrl = "https://raw.githubusercontent.com/taylorstools/windots/main"
+    $BaseUrl = "https://raw.githubusercontent.com/taylorstools/windots/$Global:WinDotsBranch"
 
     foreach ($File in $Files) {
         $ModuleName = [System.IO.Path]::GetFileNameWithoutExtension($File)
@@ -52,6 +74,101 @@ function Import-GitHubModule {
 Import-GitHubModule -Files @("WinDots.psm1")
 
 #endregion Import WinDots Module
+
+#region Functions
+
+function Import-OfflineRegistry {
+    <#
+    .SYNOPSIS
+        Imports iso/WinDots.reg into a mounted image's SOFTWARE, SYSTEM and Default user hives.
+
+    .DESCRIPTION
+        Loads the three offline hives, rewrites every key in the .reg file to point at them
+        (HKLM\SOFTWARE, HKLM\SYSTEM\CurrentControlSet and HKCU), and runs reg import on the
+        rewritten copy. Any other root stops the build, so nothing lands in the build host's
+        own registry. Also records the branch on the image when it is not main, so the
+        installed PC keeps fetching from the branch it was built from.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$ImageRoot,
+
+        [Parameter(Mandatory)]
+        [string]$RegFile,
+
+        [Parameter(Mandatory)]
+        [string]$WorkDirectory
+    )
+
+    $Suffix       = [Guid]::NewGuid()
+    $SoftwareHive = "WINDOTS-SOFTWARE-$Suffix"
+    $SystemHive   = "WINDOTS-SYSTEM-$Suffix"
+    $UserHive     = "WINDOTS-DEFAULTUSER-$Suffix"
+    $Mounted      = [System.Collections.Generic.List[string]]::new()
+
+    try {
+        Mount-RegistryHive -Name $SoftwareHive -FilePath "$ImageRoot\Windows\System32\Config\SOFTWARE" | Out-Null
+        $Mounted.Add($SoftwareHive)
+
+        Mount-RegistryHive -Name $SystemHive -FilePath "$ImageRoot\Windows\System32\Config\SYSTEM" | Out-Null
+        $Mounted.Add($SystemHive)
+
+        Mount-RegistryHive -Name $UserHive -FilePath "$ImageRoot\Users\Default\NTUSER.DAT" | Out-Null
+        $Mounted.Add($UserHive)
+
+        # CurrentControlSet only exists on a running system
+        $Current    = (Get-ItemProperty -Path "HKLM:\$SystemHive\Select" -Name "Current").Current
+        $ControlSet = "ControlSet{0:D3}" -f $Current
+
+        $Rewritten = Get-Content -LiteralPath $RegFile | ForEach-Object {
+            if ($_ -match '^\[(-?)(.+)\]\s*$') {
+                $Delete = $Matches[1]
+                $Key    = $Matches[2]
+
+                $NewKey = switch -Regex ($Key) {
+                    '^HKEY_LOCAL_MACHINE\\SOFTWARE\\(.+)$'                  { "HKEY_LOCAL_MACHINE\$SoftwareHive\$($Matches[1])"; break }
+                    '^HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\(.+)$' { "HKEY_LOCAL_MACHINE\$SystemHive\$ControlSet\$($Matches[1])"; break }
+                    '^HKEY_CURRENT_USER\\(.+)$'                             { "HKEY_LOCAL_MACHINE\$UserHive\$($Matches[1])"; break }
+                    default { throw "WinDots.reg key [$Key] is not under HKLM\SOFTWARE, HKLM\SYSTEM\CurrentControlSet or HKCU." }
+                }
+
+                "[$Delete$NewKey]"
+            }
+            else {
+                $_
+            }
+        }
+
+        # reg import reads UTF-16 LE with a BOM, which is what -Encoding Unicode writes
+        $ImportFile = Join-Path $WorkDirectory "WinDots-offline.reg"
+        $Rewritten | Set-Content -LiteralPath $ImportFile -Encoding Unicode
+
+        # reg.exe writes even its success message to stderr, so the call runs at Continue
+        $Output = & {
+            $ErrorActionPreference = "Continue"
+            & reg.exe import $ImportFile 2>&1
+        }
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "reg import of WinDots.reg failed (exit code $LASTEXITCODE). $($Output -join ' ')"
+        }
+
+        if ($Global:WinDotsBranch -ne "main") {
+            Set-RegValue -Path "HKLM:\$SoftwareHive\WinDots" -Name "Branch" -Value $Global:WinDotsBranch -Type String
+            Write-Step "Image will fetch post-install from the $Global:WinDotsBranch branch." -TextColor Yellow
+        }
+    }
+    finally {
+        # -NoFail so a stuck hive does not replace the in-flight exception; the image
+        # dismount that follows reports it if one is really stuck
+        foreach ($Hive in $Mounted) {
+            Dismount-RegistryHive -Name $Hive -NoFail
+        }
+    }
+}
+
+#endregion Functions
 
 #region Requirements
 
@@ -167,9 +284,6 @@ Write-Section "Creating scratch directories..."
 $ScratchDir = "$env:SystemDrive\ScratchDir-$([Guid]::NewGuid())"
 New-Folder -Path $ScratchDir | Out-Null
 
-# Unique offline registry hive mount name
-$OfflineHive = "OFFLINE-$([Guid]::NewGuid())"
-
 # For extracted Windows .iso file
 $ExtractedISO = New-Folder -Path "$ScratchDir\Extracted"
 
@@ -209,18 +323,31 @@ else {
 $ImagePath = "$ExtractedISO\sources\$Wim"
 $Images = @(Get-WindowsImage -ImagePath $ImagePath)
 
-$Index = $Images |
-    Where-Object { $_.ImageName -eq "Windows 11 IOT Enterprise LTSC" } |
-    Select-Object -ExpandProperty ImageIndex -First 1
+# NTLite's "trim editions" leaves one index, which is used whatever its name. Only an
+# untrimmed image is filtered, to the editions WinDots supports.
+$Edition = if ($Images.Count -eq 1) {
+    $Images[0]
+}
+else {
+    $Images |
+        Where-Object { $_.ImageName -match '^Windows 11 (Pro|IoT Enterprise LTSC)$' } |
+        Select-Object -First 1
+}
 
-if (-not $Index) {
-    Show-Error "Windows 11 ISO does not contain an IOT Enterprise LTSC Edition index."
+if (-not $Edition) {
+    Show-Error "Windows 11 ISO has no Windows 11 Pro or IoT Enterprise LTSC index."
+    $Images | ForEach-Object { Write-Step "- Index $($_.ImageIndex): $($_.ImageName)" }
     exit 1
 }
 
+$Index       = $Edition.ImageIndex
+$EditionName = $Edition.ImageName
+
+Write-Section "Using index ${Index}: $EditionName"
+
 # ESDs cannot be mounted
 if ($Images.Count -gt 1 -or $Wim -eq "install.esd") {
-    Write-Section "Exporting IOT Enterprise LTSC index to a mountable install.wim..."
+    Write-Section "Exporting the $EditionName index to a mountable install.wim..."
 
     $TempPath = "$ExtractedISO\sources\export.wim"
     $NewPath  = "$ExtractedISO\sources\install.wim"
@@ -240,7 +367,7 @@ if ($Images.Count -gt 1 -or $Wim -eq "install.esd") {
         $ImagePath = $NewPath
     }
     catch {
-        Show-Error "Failed to export IOT Enterprise LTSC edition: $($_.Exception.Message)"
+        Show-Error "Failed to export the $EditionName edition: $($_.Exception.Message)"
         exit 1
     }
 }
@@ -248,6 +375,9 @@ if ($Images.Count -gt 1 -or $Wim -eq "install.esd") {
 # Get build info for naming resulting ISO
 $OS = Get-WindowsImage -ImagePath $ImagePath -Index 1
 $OSBuild = "$($OS.ImageName) $($OS.Version)"
+
+# Only IoT Enterprise LTSC gets the product key in autounattend.xml
+$IsLTSC = $OS.ImageName -match "LTSC"
 
 #endregion Check Install.wim Indexes
 
@@ -271,40 +401,49 @@ try {
         throw "Failed to download AppAssociations.xml."
     }
 
-    # Import default apps XML
-    & dism.exe "/Image:$Workspace" "/Import-DefaultAppAssociations:$AppAssociationsXml"
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to import default app associations (exit code $LASTEXITCODE)."
-    }
-
-    # Change UAC prompt behavior
-    Write-Section "Changing UAC consent prompt behavior..."
-    reg load "HKLM\$OfflineHive" "$Workspace\Windows\System32\Config\SOFTWARE" | Out-Null
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to load offline SOFTWARE hive (exit code $LASTEXITCODE)."
-    }
-
-    try {
-        Set-RegValue -Path "HKLM:\$OfflineHive\Microsoft\Windows\CurrentVersion\Policies\System" `
-            -Name "ConsentPromptBehaviorAdmin" -Value 0 -Type DWord
-    }
-    finally {
-        # A lingering handle keeps the hive mounted, which then blocks the dismount,
-        # so collect and retry rather than trusting a single unload
-        for ($UnloadAttempt = 1; $UnloadAttempt -le 3; $UnloadAttempt++) {
-            [GC]::Collect(); [GC]::WaitForPendingFinalizers()
-            reg unload "HKLM\$OfflineHive" | Out-Null
-
-            if ($LASTEXITCODE -eq 0) { break }
-
-            Start-Sleep -Seconds 2
-        }
+    # DISM fails on an empty file, so an empty repo copy just skips this step
+    if ((Get-Item -LiteralPath $AppAssociationsXml).Length -gt 0) {
+        & dism.exe "/Image:$Workspace" "/Import-DefaultAppAssociations:$AppAssociationsXml"
 
         if ($LASTEXITCODE -ne 0) {
-            throw "Failed to unload offline hive HKLM\$OfflineHive (exit code $LASTEXITCODE)."
+            throw "Failed to import default app associations (exit code $LASTEXITCODE)."
         }
+    }
+    else {
+        Write-Step "iso/AppAssociations.xml is empty; no default app associations imported." -TextColor Yellow
+    }
+
+    Write-Section "Importing offline registry settings..."
+
+    $WinDotsReg = Save-GitHubFile -Files @("iso/WinDots.reg") -DownloadDirectory $ScratchDir
+
+    if (-not $WinDotsReg) {
+        throw "Failed to download WinDots.reg."
+    }
+
+    Import-OfflineRegistry -ImageRoot $Workspace -RegFile $WinDotsReg -WorkDirectory $ScratchDir
+
+    Write-Section "Applying the taskbar layout to the default user profile..."
+
+    $ShellFolder = New-Folder -Path "$Workspace\Users\Default\AppData\Local\Microsoft\Windows\Shell"
+    $TaskbarLayout = Save-GitHubFile -Files @("iso/TaskbarLayout.xml") -DownloadDirectory $ScratchDir
+
+    if (-not $TaskbarLayout) {
+        throw "Failed to download TaskbarLayout.xml."
+    }
+
+    Copy-Item -LiteralPath $TaskbarLayout -Destination (Join-Path $ShellFolder "LayoutModification.xml") -Force
+
+    # The one part of post-install that is baked in: it runs at first logon, before there
+    # is a network, then updates the module and fetches everything else from GitHub
+    Write-Section "Adding the WinDots post-install bootstrap..."
+
+    $WinDotsFolder = New-Folder -Path "$Workspace\ProgramData\WinDots"
+    $Bootstrap = Save-GitHubFile -Files @("WinDots.psm1", "postinstall/Invoke-Bootstrap.ps1") `
+        -DownloadDirectory $WinDotsFolder
+
+    if (@($Bootstrap).Count -ne 2) {
+        throw "Failed to download WinDots.psm1 and Invoke-Bootstrap.ps1."
     }
 
     Write-Section "Cleaning up miscellaneous C:\ folders on wim..."
@@ -434,12 +573,49 @@ Remove-Path $BootWorkspace
 
 #region Make ISO Changes
 
+Write-Section "Adding the answer file template..."
+
+# A root autounattend.xml would be picked up by Setup on its own; startnet.cmd passes the
+# filled-in copy of \WinDots\autounattend.xml instead, so nothing may sit at the root
+Remove-Path -Path "$ExtractedISO\autounattend.xml"
+
 $AutounattendXml = Save-GitHubFile -Files @("iso/autounattend.xml") `
-    -DownloadDirectory $ExtractedISO
+    -DownloadDirectory "$ExtractedISO\WinDots"
 
 if (-not $AutounattendXml) {
     Show-Error "Failed to download autounattend.xml into extracted ISO."
     exit 1
+}
+
+if (-not $IsLTSC) {
+    # The IoT Enterprise LTSC key would fail Setup on any other edition; Pro activates
+    # from the PC's digital licence or firmware key instead
+    $Content = [System.IO.File]::ReadAllText($AutounattendXml)
+    $Content = $Content -replace '(?m)^[ \t]*<!-- IoT Enterprise LTSC key[^\r\n]*\r?\n', '' `
+                        -replace '(?m)^[ \t]*<ProductKey>[A-Z0-9-]+</ProductKey>[ \t]*\r?\n', ''
+
+    if ($OS.ImageName -eq "Windows 11 Pro") {
+        # Microsoft's public generic Pro key: picks the edition, so a firmware Home key
+        # can't stop Setup with "the product key does not match", and activates nothing
+        # by itself
+        $Content = $Content -replace '<Key></Key>', '<Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key>'
+    }
+
+    try {
+        $null = [xml]$Content
+    }
+    catch {
+        Show-Error "autounattend.xml no longer parses after changing the product keys." -ErrorRecord $_
+        exit 1
+    }
+
+    # UTF-8 without BOM, as startnet.cmd reads it line by line
+    [System.IO.File]::WriteAllText($AutounattendXml, $Content)
+    Write-Step "Removed the LTSC product key for $($OS.ImageName)."
+
+    if ($OS.ImageName -eq "Windows 11 Pro") {
+        Write-Step "Added the generic Windows 11 Pro key for Setup."
+    }
 }
 
 #endregion Make ISO Changes

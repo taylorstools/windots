@@ -1,0 +1,550 @@
+<#
+.SYNOPSIS
+    Phase 1, online part. System settings that need the running OS, scheduled tasks and
+    shortcuts, then stages Phase 2 and reboots.
+
+.DESCRIPTION
+    Downloaded from GitHub and run by Invoke-Bootstrap.ps1, in its scope, once the PC is
+    online and WinDots.psm1 has been updated. It inherits the module, the Phase 1 log and
+    its trap.
+
+    Settings that can be made offline are in iso/WinDots.reg, which New-WinDotsISO.ps1
+    imports into the image. This script imports the branch's current copy again into the
+    running system, so a change pushed after the ISO was built still applies, then does
+    what needs the running OS or the signed-in user's real profile:
+
+    - Windows activation (falling back to the firmware's key),
+    - services, scheduled tasks and power settings (telemetry tasks off, reserved storage
+      and hibernation off, no network in Modern Standby on battery),
+    - per-user values that live in UsrClass.dat (no automatic folder type discovery),
+    - PowerShell remoting, with RDP and WinRM firewall rules scoped to the local subnet,
+    - the Terminal (Admin) and PowerShell ISE (Admin) tasks and shortcuts, Boot to NixOS
+      on rEFInd dual-boot PCs, and the NAS auto-mount logon task.
+
+    Then it registers Phase 2 as the logon task, arms auto sign-in and reboots.
+
+.EXAMPLE
+    Run automatically by Invoke-Bootstrap.ps1:
+
+    Invoke-GitHubScript -File "postinstall/Start-Phase1.ps1"
+
+.NOTES
+    Author      : taylorstools
+    Created     : 2026-12-03
+    Last Updated: 2026-12-03
+
+    Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
+#>
+
+#region Functions
+
+function Disable-WinDotsScheduledTask {
+    <#
+    .SYNOPSIS
+        Disables scheduled tasks by full path, skipping any the image doesn't have.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$Task
+    )
+
+    foreach ($FullName in $Task) {
+        $TaskPath = ($FullName.Substring(0, $FullName.LastIndexOf("\") + 1))
+        $TaskName = $FullName.Substring($FullName.LastIndexOf("\") + 1)
+
+        $Found = Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction SilentlyContinue
+
+        if ($Found) {
+            $Found | Disable-ScheduledTask | Out-Null
+            Write-Step "Disabled $FullName"
+        }
+    }
+}
+
+function Import-WinDotsRegFile {
+    <#
+    .SYNOPSIS
+        Imports the branch's iso/WinDots.reg into the running system, one key at a time.
+
+    .DESCRIPTION
+        The file New-WinDotsISO.ps1 imports offline, fetched again now. Its roots work as
+        they are on a running system, with HKCU as the signed-in user. Each key is
+        imported on its own, so one Windows refuses (a protected key) doesn't stop the
+        rest. Returns the keys that failed.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $WorkDirectory = Join-Path $env:TEMP "WinDotsReg-$([Guid]::NewGuid())"
+
+    try {
+        $RegFile = Save-GitHubFile -Files "iso/WinDots.reg" -DownloadDirectory $WorkDirectory |
+            Select-Object -First 1
+
+        if (-not $RegFile) {
+            Write-Step "Could not download WinDots.reg; keeping the values the image has." -TextColor Yellow
+            return
+        }
+
+        # One list of lines per [key]; comments and blank lines are left out
+        $Sections = [System.Collections.Generic.List[object]]::new()
+        $Section  = $null
+
+        foreach ($Line in Get-Content -LiteralPath $RegFile) {
+            if ($Line -match '^\[') {
+                $Section = [System.Collections.Generic.List[string]]::new()
+                $Section.Add($Line)
+                $Sections.Add($Section)
+            }
+            elseif ($Section -and $Line -notmatch '^\s*(;|$)') {
+                $Section.Add($Line)
+            }
+        }
+
+        $Index = 0
+
+        foreach ($Section in $Sections) {
+            $Index++
+            $SectionFile = Join-Path $WorkDirectory "$Index.reg"
+
+            # reg import reads UTF-16 LE with a BOM, which is what -Encoding Unicode writes
+            @("Windows Registry Editor Version 5.00", "") + $Section |
+                Set-Content -LiteralPath $SectionFile -Encoding Unicode
+
+            # reg.exe writes even its success message to stderr
+            & {
+                $ErrorActionPreference = "Continue"
+                & reg.exe import $SectionFile 2>&1 | Out-Null
+            }
+
+            if ($LASTEXITCODE -ne 0) {
+                $Section[0].Trim("[", "]")
+            }
+        }
+    }
+    finally {
+        Remove-Path -Path $WorkDirectory
+    }
+}
+
+function Invoke-WindowsActivation {
+    <#
+    .SYNOPSIS
+        Activates Windows when it isn't yet; returns $true once it is.
+
+    .DESCRIPTION
+        Asks the Windows licence that has a key installed to activate. If that doesn't work and the firmware holds an OEM key other than the
+        one installed, installs that key and tries once more. A firmware key for another
+        edition (Home on a Pro install) is refused, which is reported.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    # Only Windows licences with a key installed; leaves out Office and the other editions
+    $Filter  = "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL"
+    $License = Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $Filter | Select-Object -First 1
+
+    if ($License.LicenseStatus -eq 1) {
+        Write-Step "Windows is already activated."
+        return $true
+    }
+
+    if ($License) {
+        Write-Step "Windows is not activated. Attempting activation..."
+
+        try {
+            Invoke-CimMethod -InputObject $License -MethodName Activate -ErrorAction Stop | Out-Null
+        }
+        catch {
+            Write-Step "Activation failed: $($_.Exception.Message)" -TextColor Yellow
+        }
+
+        # Read the status back instead of trusting that Activate worked
+        $License = Get-CimInstance -InputObject $License
+
+        if ($License.LicenseStatus -eq 1) {
+            Write-Step "Windows activated." -TextColor Green
+            return $true
+        }
+    }
+    else {
+        Write-Step "No Windows product key is installed." -TextColor Yellow
+    }
+
+    $Service     = Get-CimInstance -ClassName SoftwareLicensingService
+    $FirmwareKey = $Service.OA3xOriginalProductKey
+
+    # PartialProductKey is the last five characters of the installed key
+    if ($FirmwareKey -and -not ($License -and $FirmwareKey.EndsWith($License.PartialProductKey))) {
+        Write-Step "Trying the key in the firmware ($($Service.OA3xOriginalProductKeyDescription))..."
+
+        try {
+            Invoke-CimMethod -InputObject $Service -MethodName InstallProductKey `
+                -Arguments @{ ProductKey = $FirmwareKey } -ErrorAction Stop | Out-Null
+            Invoke-CimMethod -InputObject $Service -MethodName RefreshLicenseStatus -ErrorAction Stop | Out-Null
+
+            $License = Get-CimInstance -ClassName SoftwareLicensingProduct -Filter $Filter | Select-Object -First 1
+            Invoke-CimMethod -InputObject $License -MethodName Activate -ErrorAction Stop | Out-Null
+            $License = Get-CimInstance -InputObject $License
+        }
+        catch {
+            Write-Step "The firmware key didn't work: $($_.Exception.Message)" -TextColor Yellow
+        }
+        finally {
+            $FirmwareKey = $null
+        }
+
+        if ($License.LicenseStatus -eq 1) {
+            Write-Step "Windows activated with the firmware key." -TextColor Green
+            return $true
+        }
+    }
+
+    Show-Error "Windows is not activated. Check Settings > System > Activation after setup."
+    $false
+}
+
+function Export-ExeIcon {
+    <#
+    .SYNOPSIS
+        Saves an executable's first icon, every size, as an .ico file.
+
+    .DESCRIPTION
+        For a shortcut that runs something else (conhost starting a task) but should look
+        like the app. Store apps move to a new folder at every update, which would leave a
+        shortcut pointing into one without an icon; a copy in ProgramData\WinDots\Icons
+        stays put. The file is loaded as data only, so none of its code runs.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [string]$Destination
+    )
+
+    if (-not ("WinDotsIconExport" -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+
+public static class WinDotsIconExport {
+    delegate bool EnumResNameProc(IntPtr Module, IntPtr Type, IntPtr Name, IntPtr Param);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr LoadLibraryEx(string FileName, IntPtr File, uint Flags);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr Module);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumResourceNames(IntPtr Module, IntPtr Type, EnumResNameProc Callback, IntPtr Param);
+    [DllImport("kernel32.dll")] static extern IntPtr FindResource(IntPtr Module, IntPtr Name, IntPtr Type);
+    [DllImport("kernel32.dll")] static extern IntPtr LoadResource(IntPtr Module, IntPtr Resource);
+    [DllImport("kernel32.dll")] static extern IntPtr LockResource(IntPtr Data);
+    [DllImport("kernel32.dll")] static extern uint SizeofResource(IntPtr Module, IntPtr Resource);
+
+    static byte[] ReadResource(IntPtr Module, IntPtr Name, IntPtr Type) {
+        IntPtr Resource = FindResource(Module, Name, Type);
+        if (Resource == IntPtr.Zero) return null;
+        byte[] Bytes = new byte[SizeofResource(Module, Resource)];
+        Marshal.Copy(LockResource(LoadResource(Module, Resource)), Bytes, 0, Bytes.Length);
+        return Bytes;
+    }
+
+    public static void Save(string ExePath, string IcoPath) {
+        // LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE
+        IntPtr Module = LoadLibraryEx(ExePath, IntPtr.Zero, 0x22);
+        if (Module == IntPtr.Zero) throw new Win32Exception();
+
+        try {
+            // RT_GROUP_ICON (14): the first group is the file's own icon
+            byte[] Group = null;
+            EnumResourceNames(Module, (IntPtr)14, (M, T, N, P) => { Group = ReadResource(M, N, T); return false; }, IntPtr.Zero);
+            if (Group == null) throw new InvalidOperationException("No icon in " + ExePath);
+
+            int Count = BitConverter.ToUInt16(Group, 4);
+            byte[][] Images = new byte[Count][];
+
+            for (int i = 0; i < Count; i++) {
+                // RT_ICON (3), by the ID at the end of each 14-byte group entry
+                Images[i] = ReadResource(Module, (IntPtr)BitConverter.ToUInt16(Group, 6 + i * 14 + 12), (IntPtr)3);
+                if (Images[i] == null) throw new InvalidOperationException("An icon image is missing in " + ExePath);
+            }
+
+            using (BinaryWriter Writer = new BinaryWriter(File.Create(IcoPath))) {
+                Writer.Write((ushort)0); Writer.Write((ushort)1); Writer.Write((ushort)Count);
+                int Offset = 6 + 16 * Count;
+
+                for (int i = 0; i < Count; i++) {
+                    // Same first 8 bytes as the group entry, then the size and the offset
+                    Writer.Write(Group, 6 + i * 14, 8);
+                    Writer.Write(Images[i].Length);
+                    Writer.Write(Offset);
+                    Offset += Images[i].Length;
+                }
+
+                foreach (byte[] Image in Images) Writer.Write(Image);
+            }
+        }
+        finally {
+            FreeLibrary(Module);
+        }
+    }
+}
+"@
+    }
+
+    [WinDotsIconExport]::Save($Path, $Destination)
+}
+
+#endregion Functions
+
+#region Registry settings
+
+Write-Heading "System Settings"
+
+Write-Section "Applying the current WinDots.reg..."
+
+# The image has the copy from when the ISO was built; this brings it up to date
+$FailedKeys = @(Import-WinDotsRegFile)
+
+if ($FailedKeys) {
+    Write-Step "These keys could not be imported (the image's values stay):" -TextColor Yellow
+    $FailedKeys | ForEach-Object { Write-Step "- $_" -TextColor Yellow }
+}
+
+#endregion Registry settings
+
+#region Windows activation
+
+Write-Section "Checking Windows activation..."
+Invoke-WindowsActivation | Out-Null
+
+#endregion Windows activation
+
+#region Services and scheduled tasks
+
+Write-Section "Disabling telemetry scheduled tasks..."
+
+Disable-WinDotsScheduledTask -Task @(
+    "\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting",
+    "\Microsoft\Windows\Application Experience\PcaPatchDbTask",
+    "\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser",
+    "\Microsoft\Windows\Application Experience\ProgramDataUpdater",
+    "\Microsoft\Windows\Customer Experience Improvement Program\Consolidator",
+    "\Microsoft\Windows\Customer Experience Improvement Program\UsbCeip",
+    "\Microsoft\Windows\Autochk\Proxy",
+    "\Microsoft\Windows\Feedback\Siuf\DmClient",
+    "\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
+    "\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector"
+)
+
+Remove-RegValue -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Ubpm" -Name "CriticalMaintenance_UsageDataReporting"
+
+# Experimental agentic features: enforce the default off, only if the service survived the preset
+$IsoEnvBroker = "HKLM:\SYSTEM\CurrentControlSet\Services\IsoEnvBroker"
+
+if (Test-Path -Path $IsoEnvBroker) {
+    Set-RegValue -Path $IsoEnvBroker -Name "Enabled" -Value 0 -Type DWord
+}
+
+#endregion Services and scheduled tasks
+
+#region Storage and power
+
+Write-Section "Turning off reserved storage and hibernation..."
+
+# Fallback for the offline ShippedWithReserves value; fails harmlessly while updates are pending
+try {
+    Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop | Out-Null
+}
+catch {
+    Write-Step "Could not turn off reserved storage: $($_.Exception.Message)" -TextColor Yellow
+}
+
+# Hibernation is off offline already; this also deletes hiberfil.sys if one exists
+& powercfg.exe /hibernate off
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Step "powercfg /hibernate off exited with $LASTEXITCODE." -TextColor Yellow
+}
+
+# No network connection in Modern Standby on battery (sleep wake-ups and drain). A no-op on
+# PCs without Modern Standby; the AC value is left alone.
+& {
+    # powercfg reports a missing setting on stderr, which 5.1 raises under Stop
+    $ErrorActionPreference = "Continue"
+    & powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_NONE CONNECTIVITYINSTANDBY 0 2>&1 | Out-Null
+}
+
+if ($LASTEXITCODE -eq 0) {
+    & powercfg.exe /setactive SCHEME_CURRENT
+}
+
+#endregion Storage and power
+
+#region Per-user settings
+
+Write-Section "Applying per-user settings..."
+
+# Lives in UsrClass.dat, which doesn't exist in the offline image: no automatic folder type
+# discovery, so Explorer doesn't re-sniff large folders
+Set-RegValue -Path "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell" `
+    -Name "FolderType" -Value "NotSpecified" -Type String
+
+#endregion Per-user settings
+
+#region Remote access
+
+Write-Section "Enabling PowerShell remoting..."
+
+# Listener, WinRM service (automatic) and firewall rule; -SkipNetworkProfileCheck so a NIC on
+# a Public profile doesn't make it fail (Public only allows the local subnet)
+Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null
+
+# Hosts this PC may connect to without Kerberos (workgroup); scoped to home names, not "*"
+Set-Item -Path "WSMan:\localhost\Client\TrustedHosts" -Value "*.lan,*.local" -Force
+
+Write-Section "Scoping Remote Desktop and WinRM firewall rules to the local subnet..."
+
+$RemoteRules = Get-NetFirewallRule -DisplayGroup "Remote Desktop", "Windows Remote Management" -ErrorAction SilentlyContinue
+
+if ($RemoteRules) {
+    $RemoteRules | Set-NetFirewallRule -RemoteAddress LocalSubnet
+}
+else {
+    Write-Step "No Remote Desktop or Windows Remote Management firewall rules found." -TextColor Yellow
+}
+
+#endregion Remote access
+
+#region Shortcuts and tasks
+
+$StartMenu  = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"
+$Conhost    = Join-Path $env:SystemRoot "System32\conhost.exe"
+$Schtasks   = Join-Path $env:SystemRoot "System32\schtasks.exe"
+$IconFolder = New-Folder -Path (Join-Path (Get-WinDotsRoot) "Icons")
+
+Write-Section "Creating Terminal (Admin)..."
+
+# Runs elevated without a UAC prompt; conhost --headless keeps a console from flashing up.
+# Phase 2 pins this shortcut, and WinDots.ahk's Win+T runs the same task.
+Register-WinDotsElevatedTask -TaskName "Terminal (Admin)" -Execute "wt.exe" `
+    -Description "Windows Terminal as administrator, without a UAC prompt."
+
+$TerminalIcon    = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe,0"
+$TerminalPackage = Get-AppxPackage -Name "Microsoft.WindowsTerminal" |
+    Sort-Object -Property Version -Descending |
+    Select-Object -First 1
+
+if ($TerminalPackage) {
+    $TerminalIconFile = Join-Path $IconFolder "Terminal.ico"
+
+    try {
+        Export-ExeIcon -Path (Join-Path $TerminalPackage.InstallLocation "WindowsTerminal.exe") -Destination $TerminalIconFile
+        $TerminalIcon = "$TerminalIconFile,0"
+    }
+    catch {
+        Write-Step "Could not copy Terminal's icon, so the shortcut uses PowerShell's: $($_.Exception.Message)" -TextColor Yellow
+    }
+}
+
+New-Shortcut -Path (Join-Path $StartMenu "Terminal (Admin).lnk") `
+    -TargetPath $Conhost `
+    -Arguments "--headless $Schtasks /run /tn `"\WinDots\Terminal (Admin)`"" `
+    -IconLocation $TerminalIcon `
+    -Description "Windows Terminal as administrator"
+
+Write-Section "Creating PowerShell ISE (Admin)..."
+
+$Ise = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\PowerShell_ISE.exe"
+
+if (Test-Path -LiteralPath $Ise -PathType Leaf) {
+    Register-WinDotsElevatedTask -TaskName "PowerShell ISE (Admin)" -Execute $Ise `
+        -Description "Windows PowerShell ISE as administrator, without a UAC prompt."
+
+    New-Shortcut -Path (Join-Path $StartMenu "PowerShell ISE (Admin).lnk") `
+        -TargetPath $Conhost `
+        -Arguments "--headless $Schtasks /run /tn `"\WinDots\PowerShell ISE (Admin)`"" `
+        -IconLocation "$Ise,0" `
+        -Description "Windows PowerShell ISE as administrator"
+}
+else {
+    Write-Step "PowerShell ISE is not in this image (check the preset keeps it)." -TextColor Yellow
+}
+
+# Only on dual-boot PCs whose firmware boots rEFInd
+$Firmware = & {
+    $ErrorActionPreference = "Continue"
+    & bcdedit.exe /enum firmware 2>$null
+}
+
+if ($Firmware -match "rEFInd") {
+    Write-Section "rEFInd found. Creating Boot to NixOS..."
+
+    $RestartScript = Save-WinDotsTaskScript -Name "Restart-ToNixOS.ps1"
+
+    Register-WinDotsElevatedTask -TaskName "Boot to NixOS" -Execute "powershell.exe" `
+        -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RestartScript`"" `
+        -Description "Sets rEFInd's next boot to NixOS and restarts."
+
+    $NixIcon = Save-GitHubFile -Files "postinstall/Icons/NixOS.ico" -DownloadDirectory $IconFolder |
+        Select-Object -First 1
+
+    $NixIconLocation = if ($NixIcon) { "$NixIcon,0" } else { "$env:SystemRoot\System32\shell32.dll,27" }
+
+    New-Shortcut -Path (Join-Path $StartMenu "Boot to NixOS.lnk") `
+        -TargetPath $Conhost `
+        -Arguments "--headless $Schtasks /run /tn `"\WinDots\Boot to NixOS`"" `
+        -IconLocation $NixIconLocation `
+        -Description "Restart into NixOS"
+}
+
+Write-Section "Registering the NAS auto-mount task..."
+
+# Not elevated on purpose: a drive mapped from an elevated token doesn't show in Explorer.
+# It signs in to the NAS with your Windows name and password, which are the NAS's too.
+$NasScript = Save-WinDotsTaskScript -Name "Mount-NasDrive.ps1"
+
+$NasTask = @{
+    TaskName    = "Mount NAS Drive"
+    TaskPath    = "\WinDots\"
+    Description = "Maps the NAS drive while the NAS answers and removes it while it doesn't, so Explorer never hangs on it."
+    Action      = New-ScheduledTaskAction -Execute $Conhost `
+                      -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$NasScript`""
+    Trigger     = New-ScheduledTaskTrigger -AtLogOn -User "$env:COMPUTERNAME\$env:USERNAME"
+    Principal   = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+    Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                      -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+                      -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+}
+
+Register-ScheduledTask @NasTask -Force | Out-Null
+
+#endregion Shortcuts and tasks
+
+#region Stage Phase 2
+
+Write-Heading "Phase 1 Complete"
+
+try {
+    Register-WinDotsPhase -Phase 2 | Out-Null
+}
+catch {
+    Exit-WinDots -Message "Could not stage Phase 2." -ErrorRecord $_
+}
+
+# No password is set until the end of Phase 2, so this needs none. A count above 1 covers a
+# boot that only finishes driver installs; Phase 2 turns it off when it starts.
+Enable-AutoLogon -LogonCount 3
+
+Write-Section "Rebooting into Phase 2 in 10 seconds..."
+Stop-WinDotsLog
+Start-Sleep -Seconds 10
+Restart-Computer -Force
+
+#endregion Stage Phase 2

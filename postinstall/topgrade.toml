@@ -1,0 +1,9 @@
+# topgrade config, copied to %APPDATA%\topgrade.toml by Start-Phase2.ps1.
+# Check which steps topgrade detects on the first manual run (winget, Microsoft Store,
+# PowerShell modules, Scoop/WSL if present) and add any you don't want to "disable".
+
+[misc]
+# Windows Update is removed; Host Refresh handles OS updates
+disable = ["system"]
+assume_yes = true
+no_retry = true

@@ -1,6 +1,6 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Preset isAutoSaved="false" xmlns="urn:schemas-nliteos-com:pn.v1">
-	<Date>07/26/2026 00:22:17</Date>
+	<Date selected="07/26/2026 00:22:17">07/26/2026 00:22:17</Date>
 	<Version>1.1</Version>
 	<AppInfo>
 		<Version>2026.7.11258</Version>
@@ -19,72 +19,124 @@
 		<c>accessibility_cursors 'Mouse Pointers (Accessibility tools)'</c>
 		<c>accessibility_magnifier 'Screen Magnifier'</c>
 		<c>accessibility_narrator 'Narrator'</c>
-		<c>actioncenter 'Action Center'</c>
+		<c>accounthealth 'Account Health'</c>
 		<c>activedirectory 'Active Directory'</c>
 		<c>adamclient 'Active Directory Lightweight Directory Services (AD LDS)'</c>
+		<c>addhardwarewizard 'Add Hardware Wizard'</c>
 		<c>aicomponentmgmt 'AI Component Management'</c>
+		<c>alljoyn 'AllJoyn Router Service'</c>
+		<c>appid 'Application Identity (AppLocker)'</c>
+		<c>appv 'App-V'</c>
 		<c>asimov 'Telemetry Client'</c>
 		<c>assignedaccess 'Assigned Access'</c>
 		<c>audit 'Windows Auditing'</c>
+		<c>auditmode 'Sysprep Audit Mode'</c>
 		<c>auditpol 'Windows Auditing (Tools)'</c>
 		<c>autopilot</c>
+		<c>axinstall 'ActiveX Installer'</c>
+		<c>azman 'Authorization Manager'</c>
+		<c>azman32 'Authorization Manager - 32 bit'</c>
 		<c>azuread 'Azure Active Directory'</c>
+		<c>backgroundmediaplayer32 'Background Media Player - 32 bit'</c>
 		<c>backup 'Backup and Restore'</c>
+		<c>backuprestore 'Backup and Restore'</c>
 		<c>bingsearch 'Bing Search (InboxApp)'</c>
-		<c>calculator</c>
+		<c>branchcacheclient 'BranchCache'</c>
+		<c>cdosys 'CDO for Windows'</c>
+		<c>ceip 'Customer Experience Improvement Program'</c>
 		<c>cellulartime 'Cellular Time'</c>
+		<c>certmgr32 'Certificate Manager - 32 bit'</c>
+		<c>clipchamp.clipchamp 'Clipchamp'</c>
 		<c>clouddesktop 'Cloud Desktop'</c>
 		<c>clouddownload 'Windows Recovery Environment - Cloud download'</c>
 		<c>cloudfiles 'Cloud Files API'</c>
 		<c>cloudid 'Microsoft Cloud Identity Service'</c>
 		<c>cloudnotifications 'Cloud Notifications'</c>
+		<c>commmc32 'COM+ (Component Services) (management console) - 32 bit'</c>
+		<c>compmgmt32 'Computer Management - 32 bit'</c>
 		<c>consentux 'Consent UX'</c>
 		<c>copilotpwa 'Windows Copilot (InboxApp)'</c>
+		<c>datacenterbridging 'Data Center Bridging'</c>
 		<c>dcsvc 'Declared Configuration (DC) service'</c>
+		<c>defenderantivirus 'Microsoft Defender Antivirus'</c>
+		<c>desktopimgdownldr 'Desktop Image Downloader'</c>
 		<c>deviceexperience 'Device Experience'</c>
 		<c>deviceguard 'Device Guard'</c>
 		<c>devicesync 'Microsoft Sync Framework'</c>
 		<c>deviceupdatecenter 'Device Update Center'</c>
+		<c>devmgmt32 'Device Manager - 32 bit'</c>
 		<c>diagnostics 'Windows Diagnostics'</c>
+		<c>directaccess 'DirectAccess'</c>
 		<c>directml 'Direct Machine Learning (DirectML)'</c>
 		<c>diskdiagnosis 'Disk failure diagnostics'</c>
+		<c>diskmgmt32 'Disk Management - 32 bit'</c>
 		<c>diskquota 'Disk Quota'</c>
 		<c>diskquota32 'Disk Quota - 32 bit'</c>
+		<c>diskraid 'DiskRAID tool'</c>
 		<c>dmenrollmentsvc 'Device Management Enrollment Service'</c>
+		<c>dmwappushsvc 'WAP Push Message Routing'</c>
 		<c>driver_c_fdc.inf</c>
 		<c>driver_c_floppydisk.inf</c>
 		<c>driver_fdc.inf</c>
 		<c>driver_flpydisk.inf</c>
 		<c>driver_hidtelephonydriver.inf</c>
-		<c>driver_rdpbus.inf</c>
-		<c>driver_termbus.inf</c>
-		<c>driver_termkbd.inf</c>
-		<c>driver_termmou.inf</c>
-		<c>driver_ts_generic.inf</c>
-		<c>driver_tsgenericusbdriver.inf</c>
-		<c>driver_tsprint.inf</c>
-		<c>driver_tsusbhubfilter.inf</c>
+		<c>driververifier 'Driver Verifier'</c>
+		<c>driververifier32 'Driver Verifier - 32 bit'</c>
+		<c>dvdplay 'DVD Play'</c>
+		<c>dynamiclighting 'Dynamic Lighting'</c>
 		<c>e2a4f912-2574-4a75-9bb0-0d023378592b 'App Resolver'</c>
 		<c>easeofaccessthemes 'Ease Of Access Themes'</c>
 		<c>edgeupdate 'Microsoft Edge Update'</c>
-		<c>edgewebviewlegacy 'WebView2 Runtime (Legacy)'</c>
+		<c>editiontransmogrifier 'Edition change support'</c>
+		<c>editiontransmogrifier32 'Edition change support - 32 bit'</c>
 		<c>embeddedexperience 'Device Lockdown (Embedded Experience)'</c>
 		<c>embeddedmode 'Embedded Mode'</c>
+		<c>enhancedstorage 'Enhanced Storage'</c>
 		<c>entappsvc 'Enterprise App Management Service'</c>
 		<c>enterpriseclientsync 'Work Folders Client'</c>
 		<c>enterprisedataprotection 'Enterprise Data Protection (EDP/WIP)'</c>
 		<c>errorreporting 'Windows Error Reporting'</c>
+		<c>eudcedit 'Private Character Editor'</c>
 		<c>eventtracing 'Event Tracing for Windows (ETW)'</c>
+		<c>eventviewer32 'Event Viewer - 32 bit'</c>
+		<c>exchangeactivesync 'Exchange ActiveSync'</c>
 		<c>f46d4000-fd22-4db4-ac8e-4e1ddde828fe 'Add Folder Suggestions dialog'</c>
+		<c>fciclient 'File Classification'</c>
 		<c>filehistory 'File History'</c>
+		<c>filerevocationmanager 'File Revocation Manager'</c>
 		<c>firstlogonanim 'First-logon animation'</c>
+		<c>flipgridpwa 'Flipgrid PWA (InboxApp)'</c>
+		<c>folderredirection 'Folder Redirection'</c>
+		<c>fontpreviewer32 'Font previewer - 32 bit'</c>
 		<c>gameexplorer 'Game Explorer'</c>
 		<c>guardedhost 'Guarded Host'</c>
+		<c>hbaapi 'Fibre Channel HBA API'</c>
 		<c>help 'Windows Help content'</c>
+		<c>helpsupport 'Help and Support'</c>
+		<c>homegroup 'HomeGroup'</c>
+		<c>hotpatch 'Hotpatch'</c>
+		<c>hwsupport_fax 'Fax'</c>
 		<c>hwsupport_floppy 'Floppy disk'</c>
+		<c>hwsupport_infrared 'Infrared'</c>
+		<c>hwsupport_modemsettings 'Modem settings'</c>
+		<c>hwsupport_smartcard 'Smart card'</c>
 		<c>hwsupport_telephony 'Telephony'</c>
+		<c>hwsupport_tv 'TV Tuner'</c>
 		<c>ias 'Internet Authentication Service (IAS)'</c>
+		<c>iis 'Internet Information Services'</c>
+		<c>imapiv232 'IMAPI CD burning - 32 bit'</c>
+		<c>indeo 'Intel Indeo Codecs'</c>
 		<c>insiderhub 'Windows Insider Program'</c>
+		<c>installshieldwow64 'InstallShield 16-bit installer support'</c>
+		<c>internetexplorer 'Internet Explorer'</c>
+		<c>internetexplorer32 'Internet Explorer - 32 bit'</c>
+		<c>ipt 'Identity Protection Technology (Intel IPT)'</c>
+		<c>ipxlatcfg 'IP Translation Configuration (464XLAT)'</c>
+		<c>iscsi 'iSCSI Initiator'</c>
+		<c>isoburn 'Disc Image Burner'</c>
+		<c>isosession 'Windows AI Isolation Session'</c>
+		<c>jscript9legacy 'JScript9 Legacy'</c>
+		<c>kerneldebug 'Kernel Debugging'</c>
 		<c>kl-00000401 'Arabic (101)'</c>
 		<c>kl-00000402 'Bulgarian (Typewriter)'</c>
 		<c>kl-00000404 'Chinese (Traditional) - US'</c>
@@ -267,6 +319,7 @@
 		<c>kl-00030402 'Bulgarian'</c>
 		<c>kl-00030407 'German Extended (E2)'</c>
 		<c>kl-00030408 'Greek (220) Latin'</c>
+		<c>kl-00030409 'United States-Dvorak for left hand'</c>
 		<c>kl-0003040d 'Hebrew (Standard, 2018)'</c>
 		<c>kl-0003041e 'Thai Pattachote (non-ShiftLock)'</c>
 		<c>kl-0003042b 'Armenian Typewriter'</c>
@@ -275,6 +328,7 @@
 		<c>kl-00030c00 'Tai Le'</c>
 		<c>kl-00040402 'Bulgarian (Phonetic Traditional)'</c>
 		<c>kl-00040408 'Greek (319) Latin'</c>
+		<c>kl-00040409 'United States-Dvorak for right hand'</c>
 		<c>kl-00040437 'Georgian (Old Alphabets)'</c>
 		<c>kl-00040c00 'Ogham'</c>
 		<c>kl-00050408 'Greek Latin'</c>
@@ -297,6 +351,7 @@
 		<c>kl-00130c00 'Myanmar (Visual order)'</c>
 		<c>kl-00140c00 'ADLaM'</c>
 		<c>kl-00150c00 'Osage'</c>
+		<c>la57 '5-level paging'</c>
 		<c>langafrikaans 'Afrikaans'</c>
 		<c>langalbanian 'Albanian'</c>
 		<c>langamharic 'Amharic'</c>
@@ -386,170 +441,301 @@
 		<c>langvietnamese 'Vietnamese'</c>
 		<c>langwelsh 'Welsh'</c>
 		<c>laps 'Windows Local Administrator Password Solution (LAPS)'</c>
-		<c>lcu 'Cumulative Update cache (LCU)'</c>
+		<c>legacycomponents 'DirectPlay (Legacy Components)'</c>
 		<c>livecaptions 'Live Captions'</c>
+		<c>location 'Location services'</c>
 		<c>lockscreens 'Lock Screen backgrounds'</c>
-		<c>lxss 'Windows Subsystem for Linux'</c>
+		<c>lpasvc 'eSIM (Local Profile Assistant)'</c>
+		<c>lpksetup 'Language Pack Setup'</c>
+		<c>lusrmgr32 'Local Users and Groups Manager - 32 bit'</c>
 		<c>mail 'Windows Mail'</c>
 		<c>mailcommdll 'Windows Mail Communications Library'</c>
 		<c>manifestbackup 'Manifest Backup (WinSxS\Backup)'</c>
 		<c>mapcontrol 'Map Control'</c>
+		<c>mcmsvc 'Mobile Carrier Management'</c>
+		<c>mediaplayer 'Windows Media Player'</c>
+		<c>mediaplayer32 'Windows Media Player - 32 bit'</c>
+		<c>mediaplayernetworksharing 'WMP Network Sharing'</c>
+		<c>mediaplayernetworksharing32 'WMP Network Sharing - 32 bit'</c>
+		<c>mediastreaming 'Media Streaming'</c>
+		<c>mediastreamingreceiver 'Media Streaming Receiver'</c>
+		<c>mediastreamingtransmitter 'Media Streaming Transmitter'</c>
+		<c>messagingsvc 'Messaging Service'</c>
+		<c>microsoft.549981c3f5f10 'Cortana'</c>
+		<c>microsoft.aad.brokerplugin 'Work or school account'</c>
 		<c>microsoft.accountscontrol 'Email and accounts'</c>
+		<c>microsoft.aifabric.cbs.1.6 'Microsoft.AIFabric.CBS'</c>
+		<c>microsoft.applicationcompatibilityenhancements 'Application Compatibility Enhancements'</c>
+		<c>microsoft.asynctextservice 'AsyncTextService'</c>
+		<c>microsoft.bingnews 'Microsoft News'</c>
+		<c>microsoft.bingsearch 'Bing Search'</c>
+		<c>microsoft.bingweather 'MSN Weather'</c>
+		<c>microsoft.copilot 'Copilot app'</c>
 		<c>microsoft.creddialoghost 'Credential Dialog'</c>
 		<c>microsoft.ecapp 'Eye Control'</c>
+		<c>microsoft.gamingapp 'Xbox App'</c>
+		<c>microsoft.gethelp 'Get Help'</c>
+		<c>microsoft.getstarted 'Tips'</c>
 		<c>microsoft.lockapp 'Windows Default Lock Screen'</c>
 		<c>microsoft.microsoftedge 'Microsoft Edge (Legacy)'</c>
 		<c>microsoft.microsoftedge.stable 'Microsoft Edge (Chromium)'</c>
 		<c>microsoft.microsoftedgedevtoolsclient 'Microsoft Edge DevTools Client'</c>
+		<c>microsoft.microsoftofficehub 'Office Hub'</c>
+		<c>microsoft.microsoftsolitairecollection 'Solitaire'</c>
+		<c>microsoft.microsoftstickynotes 'Sticky Notes'</c>
+		<c>microsoft.outlookforwindows 'Outlook (New)'</c>
+		<c>microsoft.paint 'Paint'</c>
+		<c>microsoft.people 'People'</c>
+		<c>microsoft.powerautomatedesktop 'Power Automate'</c>
 		<c>microsoft.sechealthui 'Microsoft Defender Antivirus'</c>
+		<c>microsoft.todos 'Microsoft To Do'</c>
 		<c>microsoft.win32webviewhost 'Desktop App Web Viewer'</c>
 		<c>microsoft.windows.apprep.chxapp 'SmartScreen'</c>
 		<c>microsoft.windows.assignedaccesslockapp 'Assigned Access Lock app'</c>
 		<c>microsoft.windows.augloop.cbs</c>
+		<c>microsoft.windows.callingshellapp 'Call'</c>
 		<c>microsoft.windows.contentdeliverymanager 'Content Delivery Manager'</c>
+		<c>microsoft.windows.devhome 'Dev Home'</c>
 		<c>microsoft.windows.narratorquickstart 'Narrator'</c>
 		<c>microsoft.windows.parentalcontrols 'Microsoft Family Safety'</c>
-		<c>microsoft.windows.peopleexperiencehost 'Windows Shell Experience'</c>
+		<c>microsoft.windows.pinningconfirmationdialog 'PinningConfirmationDialog'</c>
 		<c>microsoft.windows.secureassessmentbrowser 'Take a Test'</c>
+		<c>microsoft.windows.xgpuejectdialog 'Safely Remove Device (external GPU)'</c>
+		<c>microsoft.windowsalarms 'Alarms &amp; Clock'</c>
+		<c>microsoft.windowscamera 'Camera'</c>
+		<c>microsoft.windowscommunicationsapps 'Mail and Calendar'</c>
+		<c>microsoft.windowsfeedbackhub 'Feedback Hub'</c>
+		<c>microsoft.windowsmaps 'Maps'</c>
+		<c>microsoft.windowssoundrecorder 'Sound Recorder'</c>
+		<c>microsoft.xbox.tcui 'Xbox TCUI'</c>
 		<c>microsoft.xboxgamecallableui 'Xbox Game UI'</c>
+		<c>microsoft.xboxgameoverlay 'Xbox Game Bar Plugin'</c>
+		<c>microsoft.xboxgamingoverlay 'Game Bar'</c>
+		<c>microsoft.xboxidentityprovider 'Xbox Identity'</c>
+		<c>microsoft.xboxspeechtotextoverlay 'Xbox Speech To Text Overlay'</c>
+		<c>microsoft.yourphone 'Phone Link'</c>
+		<c>microsoft.zunemusic 'Media Player'</c>
+		<c>microsoft.zunevideo 'Films &amp; TV'</c>
+		<c>microsoftcorporationii.quickassist 'Quick Assist'</c>
 		<c>microsoftwindows.client.aix 'Windows Copilot (Windows Feature Experience Pack)'</c>
 		<c>microsoftwindows.client.coreai 'Windows Feature Experience Pack - CoreAI'</c>
 		<c>microsoftwindows.client.oobe 'Windows Feature Experience Pack - OOBE'</c>
-		<c>microsoftwindows.client.photon 'Windows Feature Experience Pack - Photon'</c>
+		<c>microsoftwindows.client.webexperience 'Widgets'</c>
+		<c>microsoftwindows.crossdevice 'Cross Device'</c>
+		<c>migwiz 'Migration Wizard'</c>
 		<c>mixedreality 'Windows Mixed Reality'</c>
+		<c>mmc32 'Microsoft Management Console (MMC) - 32 bit'</c>
+		<c>mmga 'MMGA MAPI'</c>
 		<c>mobiledevicemanagement 'Mobile Device Management (MDM)'</c>
+		<c>mobilepc_location 'Location notifications'</c>
+		<c>mobilepc_networkprojection 'Project to wireless display (Miracast)'</c>
 		<c>mpe 'Microsoft Privacy Engine'</c>
+		<c>msdtc 'Distributed Transaction Coordinator (DTC)'</c>
+		<c>msmq 'Message Queuing (MSMQ)'</c>
+		<c>msteams 'Microsoft Teams'</c>
+		<c>multipointconnector 'MultiPoint Connector'</c>
 		<c>naturallanglegacy 'Natural Language - Legacy'</c>
+		<c>ncdauto 'Network Connected Devices Auto-Setup'</c>
+		<c>ndiscap 'Network Packet Capture'</c>
 		<c>ndu 'Network Data Usage Monitoring Driver'</c>
+		<c>nettopology 'Network topology (LLTD)'</c>
+		<c>nfc 'NFC'</c>
+		<c>nfsclient 'NFS Client'</c>
 		<c>notepad 'Notepad (Legacy)'</c>
+		<c>nowplaying 'Now Playing'</c>
 		<c>ntvdm 'NTVDM 16 bit subsystem'</c>
 		<c>offlinefiles 'Offline Files'</c>
+		<c>onedrive 'OneDrive'</c>
+		<c>onesettingsclient 'OneSettings Client'</c>
+		<c>onesyncsvc 'Sync Host'</c>
 		<c>oobefodsetup 'Out-of-box Experience (OOBE) - FOD Setup'</c>
-		<c>paint</c>
+		<c>osk_acc 'On-Screen Keyboard'</c>
+		<c>oskthemes 'On-Screen Keyboard (Windows Personalization themes)'</c>
+		<c>otherthemes 'Windows Personalization themes'</c>
+		<c>outlookpwa 'Outlook PWA (InboxApp)'</c>
 		<c>paint32 'Paint - 32 bit'</c>
+		<c>paint</c>
 		<c>payments</c>
 		<c>pdfreader 'Windows Reader (PDF)'</c>
+		<c>peertopeer 'Peer Networking'</c>
+		<c>penservice 'Pen Service'</c>
 		<c>performancerecorder 'Windows Performance Recorder'</c>
+		<c>perftools 'Performance CMD Tools for Tracing'</c>
 		<c>phonesvc 'Phone Service'</c>
 		<c>picturepassword 'Picture password'</c>
 		<c>pimindexmaintenancesvc 'Contact Data'</c>
+		<c>pitr 'Point-in-time Restore'</c>
+		<c>pktmon 'Packet Monitor'</c>
+		<c>pla 'Performance Logs and Alerts'</c>
+		<c>pos 'Point of Service'</c>
+		<c>powershelldsc 'Desired State Configuration (DSC)'</c>
 		<c>powershellise32 'PowerShell ISE - 32 bit'</c>
 		<c>print3d 'Print 3D'</c>
 		<c>print3d32 'Print 3D - 32 bit'</c>
+		<c>printmgmt 'Print Management console'</c>
 		<c>projfs 'Projected File System (ProjFS)'</c>
+		<c>proquota 'Profile Quota'</c>
+		<c>proximity 'Proximity'</c>
 		<c>pushtoinstall 'Windows PushToInstall Service'</c>
-		<c>quiethours 'Quiet Hours (Focus Assist)'</c>
+		<c>quickassist 'Quick Assist'</c>
 		<c>rasauto 'Remote Access Auto Connection Manager'</c>
 		<c>rascmd 'Remote Access Service Client Tools'</c>
 		<c>rdc 'Remote Differential Compression (RDC)'</c>
 		<c>rdmaping 'Remote Direct Memory Access (RDMA) ping tool'</c>
 		<c>rdpclient32 'Remote Desktop Client - 32 bit'</c>
-		<c>rdpserver 'Remote Desktop Server'</c>
 		<c>rdpserverlic 'Remote Desktop Licensing'</c>
 		<c>readyboost</c>
 		<c>refs 'Resilient File System (ReFS)'</c>
+		<c>regedit32 'Registry Editor - 32 bit'</c>
 		<c>reliabilityanalysis 'Reliability Analysis Services'</c>
 		<c>remoteaccessservice 'Routing and Remote Access Service'</c>
+		<c>remoteaccesssupport 'Remote Access support'</c>
 		<c>remoteactivex32 'Remote Desktop Services ActiveX Client - 32 bit'</c>
 		<c>remoteassistance 'Remote Assistance'</c>
-		<c>remotefx</c>
-		<c>remoteportredirector 'Remote Desktop Services Port Redirector'</c>
 		<c>remoteregistry 'Remote Registry'</c>
 		<c>retaildemo 'Retail Demo Content'</c>
 		<c>rightsmanagement 'Rights Management support'</c>
 		<c>rpclocator 'Remote Procedure Call (RPC) Locator'</c>
+		<c>ruxim 'Reusable UX Interaction Manager'</c>
+		<c>sac 'Smart App Control'</c>
 		<c>screensavers</c>
 		<c>scripto</c>
 		<c>search 'Windows Search'</c>
 		<c>securitycenter 'Security Center'</c>
+		<c>sendmail 'Send To Mail and Desktop'</c>
+		<c>servicesmmc32 'Services (management console) - 32 bit'</c>
 		<c>settingsync 'Setting Sync'</c>
+		<c>sharedexperiences 'Shared Experiences (Nearby sharing)'</c>
 		<c>sharedpc 'Shared PC mode'</c>
+		<c>sharemediacpl 'Media sharing'</c>
 		<c>sihclient 'Server-Initiated Healing Client'</c>
+		<c>simpletcp 'Simple TCP/IP Services'</c>
 		<c>skypeortc 'Skype ORTC'</c>
 		<c>sleepstudy 'Sleep Study'</c>
+		<c>smbdirect 'SMB Direct'</c>
+		<c>smbv1 'SMB 1.0'</c>
+		<c>smbwitnessclientapi 'SMB Witness Client'</c>
+		<c>smsrouter 'SMS Router'</c>
+		<c>snmp 'SNMP'</c>
+		<c>speechapi 'Speech API'</c>
+		<c>speechcommon 'Speech Common'</c>
+		<c>speechtts 'Text to Speech'</c>
 		<c>srumon 'Data Usage service'</c>
 		<c>sstackwow64 'Servicing stack - 32 bit'</c>
-		<c>startexperiencesapp 'Start Experiences (InboxApp)'</c>
 		<c>stepsrecorder 'Steps Recorder'</c>
 		<c>supportdir 'Support directory'</c>
 		<c>sustainabilityservice 'Sustainability Service'</c>
 		<c>synccenter 'Sync Center'</c>
+		<c>sysmon 'Sysmon'</c>
 		<c>systemreset 'System Reset for Windows'</c>
 		<c>systemrestore 'System Restore'</c>
 		<c>tabletextservice 'Table Text Service'</c>
 		<c>targetedcontent32 'Targeted Content Service - 32 bit'</c>
+		<c>taskmanager32 'Task Manager - 32 bit'</c>
+		<c>taskschdmsc32 'Task Scheduler (management console) - 32 bit'</c>
+		<c>telnetclient 'Telnet Client'</c>
 		<c>tempcache 'Cache and temp files'</c>
+		<c>textprediction 'Text Prediction'</c>
+		<c>tftpclient 'TFTP Client'</c>
+		<c>tieringengine 'Storage Tiers'</c>
+		<c>timetraveldebugger 'Time Travel Debugging'</c>
+		<c>tpmmmc32 'Trusted Platform Module (TPM) (management console) - 32 bit'</c>
+		<c>tpmvsc 'TPM Virtual Smart Card'</c>
+		<c>trkwks 'Distributed Link Tracking'</c>
 		<c>troubleshootingsvc 'Recommended Troubleshooting service'</c>
+		<c>tzautoupdate 'Auto Time Zone Updater'</c>
+		<c>uev 'User Experience Virtualization'</c>
 		<c>unexpectedcodepath 'Unexpected Codepath'</c>
-		<c>unp 'Universal Notification Platform (UNP)'</c>
+		<c>unistoresvc 'User Data Storage'</c>
+		<c>universalprintsvc 'Universal Print'</c>
+		<c>upnp 'UPnP Device Host / SSDP Discovery'</c>
+		<c>userchoiceprotection 'User Choice Protection'</c>
 		<c>userdatasvc 'User Data Access'</c>
 		<c>userdeviceregistration 'User Device Registration'</c>
+		<c>voiceaccess 'Voice Access'</c>
 		<c>waasassessment 'Windows Update Medic Service'</c>
 		<c>wallet 'Wallet Service'</c>
 		<c>wallpapers 'Wallpapers (Themes)'</c>
+		<c>wcn 'Windows Connect Now'</c>
+		<c>webclient 'WebDAV Client'</c>
 		<c>webthreatdefense 'Web Threat Defense Service'</c>
+		<c>wfds 'Wi-Fi Direct Services'</c>
+		<c>wfmmc32 'Windows Firewall (management console) - 32 bit'</c>
+		<c>whesvc 'Windows Health and Optimized Experiences'</c>
+		<c>wificloudstore 'Wi-Fi Cloud Store'</c>
 		<c>wifinetworkmanager 'Wi-Fi Network Manager (Wi-Fi Sense)'</c>
 		<c>winai 'Windows AI Machine Learning'</c>
+		<c>windows.cbspreview 'Camera Barcode Scanner Preview'</c>
+		<c>windowsdefender 'Windows Defender'</c>
 		<c>windowsglobalization32 'Windows Globalization - 32 bit'</c>
 		<c>windowstogo 'Windows To Go'</c>
 		<c>windowsupdate 'Windows Update'</c>
 		<c>winre 'Windows Recovery Environment'</c>
 		<c>winresume 'Resume from Hibernate'</c>
+		<c>winsat 'WinSAT'</c>
+		<c>wordpad 'WordPad'</c>
+		<c>wordpad32 'Wordpad - 32 bit'</c>
 		<c>wuqisvc 'Microsoft Usage and Quality Insights'</c>
+		<c>wwanautoconfig 'WWAN AutoConfig'</c>
 		<c>xbox 'Xbox - Core'</c>
+		<c>xboxgamedvr 'Xbox Game DVR'</c>
+		<c>ztdns 'Zero Trust DNS'</c>
 	</RemoveComponents>
 	<Compatibility>
 		<ComponentFeatures>
 			<Feature enabled="no">AppGuard</Feature>
-			<Feature enabled="yes">Battle.net</Feature>
-			<Feature enabled="yes">YubiKey</Feature>
+			<Feature enabled="no">Battle.net</Feature>
+			<Feature enabled="no">YubiKey</Feature>
 			<Feature enabled="yes">Bluetooth</Feature>
-			<Feature enabled="yes">USBCamera</Feature>
+			<Feature enabled="no">USBCamera</Feature>
 			<Feature enabled="no">CapFrameX</Feature>
-			<Feature enabled="yes">Discord</Feature>
+			<Feature enabled="no">Discord</Feature>
 			<Feature enabled="no">Docker</Feature>
 			<Feature enabled="yes">EAC</Feature>
 			<Feature enabled="yes">FileSharing</Feature>
 			<Feature enabled="yes">Hyper-V</Feature>
 			<Feature enabled="no">iCloud</Feature>
 			<Feature enabled="no">Kaspersky</Feature>
-			<Feature enabled="yes">LegacyGames</Feature>
-			<Feature enabled="yes">OfficeSupport</Feature>
+			<Feature enabled="no">LegacyGames</Feature>
+			<Feature enabled="no">OfficeSupport</Feature>
 			<Feature enabled="yes">WindowsStore</Feature>
 			<Feature enabled="yes">AppxSupport</Feature>
-			<Feature enabled="yes">Netflix</Feature>
-			<Feature enabled="yes">NetworkDiscovery</Feature>
+			<Feature enabled="no">Netflix</Feature>
+			<Feature enabled="no">NetworkDiscovery</Feature>
 			<Feature enabled="yes">NightLight</Feature>
-			<Feature enabled="yes">NvidiaSetup</Feature>
+			<Feature enabled="no">NvidiaSetup</Feature>
 			<Feature enabled="no">OneNote</Feature>
 			<Feature enabled="no">OOBE</Feature>
 			<Feature enabled="no">PITR</Feature>
 			<Feature enabled="yes">Printing</Feature>
 			<Feature enabled="no">Recommended-All</Feature>
-			<Feature enabled="no">RDPServer</Feature>
+			<Feature enabled="yes">RDPServer</Feature>
 			<Feature enabled="no">SamsungSwitch</Feature>
 			<Feature enabled="yes">Scanning</Feature>
 			<Feature enabled="yes">ServicingStack</Feature>
 			<Feature enabled="yes">ShellSearchSupport</Feature>
-			<Feature enabled="no">SnippingTool</Feature>
-			<Feature enabled="yes">Spotify</Feature>
+			<Feature enabled="yes">SnippingTool</Feature>
+			<Feature enabled="no">Spotify</Feature>
 			<Feature enabled="yes">SFC</Feature>
 			<Feature enabled="yes">DefaultFonts</Feature>
 			<Feature enabled="no">SafeMode</Feature>
-			<Feature enabled="yes">TeamViewer</Feature>
+			<Feature enabled="no">TeamViewer</Feature>
 			<Feature enabled="yes">Recommended-Tablet</Feature>
 			<Feature enabled="yes">HostRefresh</Feature>
 			<Feature enabled="no">USBModem</Feature>
 			<Feature enabled="yes">USB</Feature>
 			<Feature enabled="yes">VideoPlayback</Feature>
 			<Feature enabled="yes">VPN</Feature>
-			<Feature enabled="yes">VisualStudio</Feature>
+			<Feature enabled="no">VisualStudio</Feature>
 			<Feature enabled="no">VSS</Feature>
 			<Feature enabled="yes">Activation</Feature>
 			<Feature enabled="no">WFC</Feature>
 			<Feature enabled="yes">WinSetup</Feature>
 			<Feature enabled="no">WindowsUpdate</Feature>
 			<Feature enabled="yes">WLAN</Feature>
+			<Feature enabled="yes">TpmSecureBoot</Feature>
+			<Feature enabled="no">WindowsSecurity</Feature>
+			<Feature enabled="no">XboxApp</Feature>
 		</ComponentFeatures>
 		<MachineDrivers>
 			<Machine enabled="no">HostMachine</Machine>
@@ -559,6 +745,30 @@
 			<Machine enabled="no">VMware VM</Machine>
 		</MachineDrivers>
 	</Compatibility>
+	<Features>
+		<Feature name="Microsoft-Hyper-V-All">true</Feature>
+		<Feature name="VirtualMachinePlatform">true</Feature>
+		<Feature name="HypervisorPlatform">true</Feature>
+		<Feature name="Windows-Defender-Default-Definitions">false</Feature>
+		<Feature name="WorkFolders-Client">false</Feature>
+		<Feature name="WindowsMediaPlayer">false</Feature>
+		<Feature name="Recall">false</Feature>
+		<Feature name="Browser.InternetExplorer~~~~0.0.11.0">false</Feature>
+		<Feature name="App.StepsRecorder~~~~0.0.1.0">false</Feature>
+		<Feature name="Language.Handwriting~~~en-US~0.0.1.0">false</Feature>
+		<Feature name="Language.Speech~~~en-US~0.0.1.0">false</Feature>
+		<Feature name="Language.TextToSpeech~~~en-US~0.0.1.0">false</Feature>
+		<Feature name="MathRecognizer~~~~0.0.1.0">false</Feature>
+		<Feature name="Media.WindowsMediaPlayer~~~~0.0.12.0">false</Feature>
+		<Feature name="Microsoft.Wallpapers.Extended~~~~0.0.1.0">false</Feature>
+		<Feature name="Microsoft.Windows.Sense.Client~~~~">false</Feature>
+		<Feature name="OneCoreUAP.OneSync~~~~0.0.1.0">false</Feature>
+		<Feature name="Windows.Kernel.LA57~~~~0.0.1.0">false</Feature>
+		<Feature name="Printing-XPSServices-Features">false</Feature>
+		<Feature name="VBSCRIPT~~~~">false</Feature>
+		<Feature name="WMIC~~~~">false</Feature>
+		<Feature name="Print.Management.Console~~~~0.0.1.0">false</Feature>
+	</Features>
 	<Packages>
 		<Options>
 			<CleanHotfixedLeftovers>4</CleanHotfixedLeftovers>
@@ -573,9 +783,6 @@
 	</Unattended>
 	<Tweaks>
 		<Settings>
-			<TweakGroup name="DesktopTweaks">
-				<Tweak name="PushNotifications\ToastEnabled">0</Tweak>
-			</TweakGroup>
 			<TweakGroup name="Explorer">
 				<Tweak name="{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}\HiddenByDefault">1</Tweak>
 				<Tweak name="{f874310e-b6b7-47dc-bc84-b9e6b38f5903}\HiddenByDefault">1</Tweak>
@@ -600,22 +807,22 @@
 			<TweakGroup name="Privacy">
 				<Tweak name="appointments\Value">Deny</Tweak>
 				<Tweak name="phoneCallHistory\Value">Deny</Tweak>
-				<Tweak name="webcam\Value">Deny</Tweak>
+				<Tweak name="webcam\Value">Allow</Tweak>
 				<Tweak name="contacts\Value">Deny</Tweak>
 				<Tweak name="appDiagnostics\Value">Deny</Tweak>
 				<Tweak name="documentsLibrary\Value">Deny</Tweak>
 				<Tweak name="email\Value">Deny</Tweak>
 				<Tweak name="broadFileSystemAccess\Value">Deny</Tweak>
 				<Tweak name="chat\Value">Deny</Tweak>
-				<Tweak name="microphone\Value">Deny</Tweak>
+				<Tweak name="microphone\Value">Allow</Tweak>
 				<Tweak name="userNotificationListener\Value">Deny</Tweak>
 				<Tweak name="phoneCall\Value">Deny</Tweak>
-				<Tweak name="picturesLibrary\Value">Deny</Tweak>
+				<Tweak name="picturesLibrary\Value">Allow</Tweak>
 				<Tweak name="radios\Value">Deny</Tweak>
 				<Tweak name="LooselyCoupled\Value">Deny</Tweak>
 				<Tweak name="userDataTasks\Value">Deny</Tweak>
 				<Tweak name="userAccountInformation\Value">Deny</Tweak>
-				<Tweak name="videosLibrary\Value">Deny</Tweak>
+				<Tweak name="videosLibrary\Value">Allow</Tweak>
 				<Tweak name="Client\OptInOrOutPreference">0</Tweak>
 				<Tweak name="System\AllowExperimentation">0</Tweak>
 				<Tweak name="System\AllowLocation">0</Tweak>
@@ -679,7 +886,7 @@
 			</TweakGroup>
 			<TweakGroup name="WindowsUpdate">
 				<Tweak name="Preferences\ModelDownloadAllowed">0</Tweak>
-				<Tweak name="DeliveryOptimization\DODownloadMode">100</Tweak>
+				<Tweak name="DeliveryOptimization\DODownloadMode">0</Tweak>
 			</TweakGroup>
 		</Settings>
 		<Visuals>
@@ -691,6 +898,28 @@
 				<Tweak name="Personalize\SystemUsesLightTheme">0</Tweak>
 			</TweakGroup>
 		</Visuals>
+		<Services>
+			<TweakGroup name="services">
+				<Tweak name="AJRouter\AJRouter">4</Tweak>
+				<Tweak name="diagnosticshub.standardcollector.service\diagnosticshub.standardcollector.service">4</Tweak>
+				<Tweak name="DPS\DPS">4</Tweak>
+				<Tweak name="DusmSvc\DusmSvc">4</Tweak>
+				<Tweak name="Fax\Fax">4</Tweak>
+				<Tweak name="icssvc\icssvc">4</Tweak>
+				<Tweak name="InventorySvc\InventorySvc">4</Tweak>
+				<Tweak name="PcaSvc\PcaSvc">4</Tweak>
+				<Tweak name="lfsvc\lfsvc">4</Tweak>
+				<Tweak name="MapsBroker\MapsBroker">4</Tweak>
+				<Tweak name="SCardSvr\SCardSvr">4</Tweak>
+				<Tweak name="ScDeviceEnum\ScDeviceEnum">4</Tweak>
+				<Tweak name="SCPolicySvc\SCPolicySvc">4</Tweak>
+				<Tweak name="SysMain\SysMain">4</Tweak>
+				<Tweak name="WdiServiceHost\WdiServiceHost">4</Tweak>
+				<Tweak name="WdiSystemHost\WdiSystemHost">4</Tweak>
+				<Tweak name="wercplsupport\wercplsupport">4</Tweak>
+				<Tweak name="WpcMonSvc\WpcMonSvc">4</Tweak>
+			</TweakGroup>
+		</Services>
 	</Tweaks>
 	<ApplyOptions>
 		<ImageTasks>

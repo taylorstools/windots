@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+	WinDots answer file template. startnet.cmd copies it to X:\Windows\Temp with
+	__WINDOTS_USERNAME__ (the username typed in WinPE) and __WINDOTS_RUNID__ filled in, and
+	runs Setup with that copy. New-WinDotsISO.ps1 puts it on the ISO as
+	\WinDots\autounattend.xml, out of the drive root so Setup never picks up the unfilled
+	template by itself. Unless the image is IoT Enterprise LTSC, it removes the specialize
+	ProductKey; for Windows 11 Pro it also puts Microsoft's generic Pro key in the windowsPE
+	Key, so a PC whose firmware holds a Home key still installs Pro. The generic key carries
+	no licence of its own: the PC activates from its digital licence or firmware key, and
+	Start-Phase1.ps1 checks that it did.
+
+	The account is created without a password. Post-install sets the password typed in
+	WinPE, and the same value as the BitLocker PIN, at the very end.
+-->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
 	<settings pass="windowsPE">
 		<component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"
@@ -19,10 +33,11 @@
 			<!-- No DiskConfiguration / InstallTo: Setup prompts for the install partition. -->
 			<ImageInstall>
 				<OSImage>
+					<!-- New-WinDotsISO.ps1 leaves install.wim with a single index (Pro or LTSC) -->
 					<InstallFrom>
 						<MetaData wcm:action="add">
-							<Key>/IMAGE/NAME</Key>
-							<Value>Windows 10 IoT Enterprise LTSC</Value>
+							<Key>/IMAGE/INDEX</Key>
+							<Value>1</Value>
 						</MetaData>
 					</InstallFrom>
 					<WillShowUI>OnError</WillShowUI>
@@ -30,11 +45,12 @@
 			</ImageInstall>
 			<UserData>
 				<ProductKey>
+					<!-- Empty: New-WinDotsISO.ps1 fills in the generic key for Pro -->
 					<Key></Key>
 					<WillShowUI>Never</WillShowUI>
 				</ProductKey>
 				<AcceptEula>true</AcceptEula>
-				<FullName>Taylor</FullName>
+				<FullName>__WINDOTS_USERNAME__</FullName>
 			</UserData>
 		</component>
 	</settings>
@@ -69,6 +85,7 @@
 			xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State"
 			xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 			<ComputerName>*</ComputerName>
+			<!-- IoT Enterprise LTSC key; New-WinDotsISO.ps1 removes this element for any other edition -->
 			<ProductKey>CGK42-GYN6Y-VD22B-BX98W-J8JXD</ProductKey>
 		</component>
 	</settings>
@@ -96,23 +113,33 @@
 				<LocalAccounts>
 					<LocalAccount wcm:action="add">
 						<Password>
-							<Value>REPLACE-BEFORE-USE</Value>
+							<Value></Value>
 							<PlainText>true</PlainText>
 						</Password>
-						<DisplayName>Taylor</DisplayName>
+						<DisplayName>__WINDOTS_USERNAME__</DisplayName>
 						<Group>Administrators</Group>
-						<Name>Taylor</Name>
+						<Name>__WINDOTS_USERNAME__</Name>
 					</LocalAccount>
 				</LocalAccounts>
 			</UserAccounts>
-			<RegisteredOwner>Taylor</RegisteredOwner>
+			<!-- Signs in once so post-install starts by itself; it re-arms auto sign-in between its own reboots -->
+			<AutoLogon>
+				<Password>
+					<Value></Value>
+					<PlainText>true</PlainText>
+				</Password>
+				<Enabled>true</Enabled>
+				<LogonCount>1</LogonCount>
+				<Username>__WINDOTS_USERNAME__</Username>
+			</AutoLogon>
+			<RegisteredOwner>__WINDOTS_USERNAME__</RegisteredOwner>
 			<DisableAutoDaylightTimeSet>false</DisableAutoDaylightTimeSet>
 			<TimeZone>US Mountain Standard Time</TimeZone>
 			<FirstLogonCommands>
 				<SynchronousCommand wcm:action="add">
 					<Order>1</Order>
 					<RequiresUserInput>false</RequiresUserInput>
-					<CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Set-LocalUser -Name 'Taylor' -PasswordNeverExpires $true"</CommandLine>
+					<CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Set-LocalUser -Name $env:USERNAME -PasswordNeverExpires $true"</CommandLine>
 					<Description>Password never expires</Description>
 				</SynchronousCommand>
 				<SynchronousCommand wcm:action="add">
@@ -120,6 +147,13 @@
 					<RequiresUserInput>false</RequiresUserInput>
 					<CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-ChildItem -Path 'C:\Windows\Panther' -Filter 'unattend*' -File -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue"</CommandLine>
 					<Description>Remove cached answer files</Description>
+				</SynchronousCommand>
+				<SynchronousCommand wcm:action="add">
+					<Order>3</Order>
+					<RequiresUserInput>false</RequiresUserInput>
+					<CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Import-Module (Join-Path $env:ProgramData 'WinDots\WinDots.psm1'); Register-WinDotsPhase -Phase 1 -StartNow | Out-Null"</CommandLine>
+					<!-- startnet.cmd finds the new OS drive by this run ID in the cached answer file -->
+					<Description>Start WinDots post-install (WinDots run __WINDOTS_RUNID__)</Description>
 				</SynchronousCommand>
 			</FirstLogonCommands>
 		</component>

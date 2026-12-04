@@ -12,7 +12,7 @@ Fully reproducible and scripted Windows installation, because I got sick of rein
 
 3. Mount the Windows 11 IOT Enterprise LTSC index.
 
-4. Download the NTLitePreset.xml file from the root of this repo. In NTLite, click the Preset tab > Import. Select the downloaded xml preset. Double click the preset from the Preset menu to apply it.
+4. Download the WinDots-NTLitePreset.xml file from the root of this repo. In NTLite, click the Preset tab > Import. Select the downloaded xml preset. Double click the preset from the Preset menu to apply it.
 
 5. In the left hand menu in NTLite, click Updates. In the Toolbar tab, click Add > Template > .NET Framework 3.5.
 
@@ -56,3 +56,63 @@ Fully reproducible and scripted Windows installation, because I got sick of rein
    ```powershell
    iwr -useb https://raw.githubusercontent.com/taylorstools/windots/main/New-WinDotsISO.ps1 | iex
    ```
+
+   To build from a test branch instead of `main` (the build and every install from that ISO then fetch from it):
+
+   ```powershell
+   $WinDotsBranch = "test"; iwr -useb https://raw.githubusercontent.com/taylorstools/windots/test/New-WinDotsISO.ps1 | iex
+   ```
+
+## Installing Windows
+
+Boot the WinDots USB. The command window asks for:
+
+1. **Wi-Fi** (optional): network name and password, to connect automatically after the install.
+2. **Windows username**: 1-20 letters, digits, `.`, `_` or `-`.
+3. **Windows password**, typed twice. It is also the **BitLocker startup PIN**, typed before Windows starts with a US keyboard layout, so: 4-20 plain ASCII characters. It is shown as you type.
+
+Windows Setup then asks where to install. The account is created without a password; the password is only set at the very end of post-install.
+
+## Post-install
+
+Runs by itself after Setup, in a Windows Terminal window, signing in automatically between reboots. Logs go to `C:\ProgramData\WinDots\Logs`.
+
+**Phase 1** (the bootstrap is baked into the image, because it runs before there is a network):
+- Offers to install drivers from a folder you pick (this model's harvested drivers; see `tools/Export-Drivers.ps1`).
+- Connects to the Wi-Fi network typed in WinPE, then deletes those credentials.
+- Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), then applies the system settings, scheduled tasks and shortcuts that need the running OS, and reboots.
+
+**Phase 2**:
+- Installs the apps with winget, the AutoHotkey startup script, topgrade and its task, and NVCleanstall if there is an NVIDIA GPU (interactive).
+- Turns on BitLocker (XTS-AES 256, TPM+PIN with your password as the PIN) and **shows the recovery key once, on screen only**: save it in Bitwarden.
+- Sets your password, turns on automatic sign-in and reboots. From then on the BitLocker PIN is asked before Windows starts.
+
+The NAS drive (`T:`) signs in with your Windows username and password, so give the NAS account the same ones.
+
+If a phase stops on an error, fix the cause and sign out and back in: the same phase runs again.
+
+### Changing the password later
+
+Automatic sign-in keeps the password as an LSA secret. After changing the password (Ctrl+Alt+Del > Change a password), store the new one, or sign-in stops at the password prompt:
+
+```powershell
+Import-Module "$env:ProgramData\WinDots\WinDots.psm1"; Enable-AutoLogon -Password (Read-Host -AsSecureString -Prompt "New password")
+```
+
+The BitLocker PIN does not change with it. To change the PIN: `manage-bde -changepin C:`. The NAS account's password has to change to match, too.
+
+### Hotkeys (WinDots.ahk)
+
+| Keys | Does |
+| --- | --- |
+| Win+T | Terminal as administrator: switches to it, minimizes it if it's already in front, or opens one (no UAC prompt) |
+| Win+Shift+C | Color picker: click copies `#RRGGBB`; Esc or right-click cancels |
+| Win+Shift+B | Night light on/off |
+| Win+Q | Quits the app in front (all its windows) |
+| Win+B | Chrome |
+| Copilot key | Claude (a Windows policy, not the script) |
+
+## Tools
+
+- `tools/Export-Drivers.ps1`: exports a fully-driven PC's third-party drivers to `<DriverRoot>\<Model>`.
+- `tools/Remove-SupersededDrivers.ps1`: deletes older versions of driver packages (`-WhatIf` to preview).
