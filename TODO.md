@@ -57,12 +57,16 @@ Notes:
 
 ### 26H2 taskbar
 HKCU `Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`
+- `TaskbarAl` = 0 (left-aligned)
 - `TaskbarGlomLevel` = 2, `MMTaskbarGlomLevel` = 2 (never combine, labels shown)
 - `ShowCopilotButton` = 0, `Start_AccountNotifications` = 0
 - Small buttons: **value not confirmed yet.** Probably `IconSizePreference` (a 26H2 snapshot showed 2). Toggle "Show smaller taskbar buttons" in Settings and compare before adding.
 
 HKCU `Software\Microsoft\Windows\CurrentVersion\Search`
-- `SearchboxTaskbarMode` = 0 (search hidden)
+- `SearchboxTaskbarMode` = 0 (search hidden). Windows resets it at a profile's first sign-in (the VM install showed the search box), so the policy HKLM `SOFTWARE\Policies\Microsoft\Windows\Windows Search` `SearchOnTaskbarMode` = 0 is what hides it.
+
+HKCU `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
+- `AppsUseLightTheme` = 0, `SystemUsesLightTheme` = 0 (dark mode). The preset sets them for the default user, but the VM install still came up light: the first-sign-in theme overrides them. Phase 1's runtime import of `WinDots.reg` sets them for the account.
 
 ### Recall / Click to Do / Copilot
 HKLM `SOFTWARE\Policies\Microsoft\Windows\WindowsAI`
