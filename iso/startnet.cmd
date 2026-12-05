@@ -8,7 +8,7 @@ title WinDots
 for /f "delims=#" %%e in ('"prompt #$E# & for %%e in (1) do rem"') do set "ESC=%%e"
 cls
 echo(
-echo(%ESC%[96m  __        ___       ____        _
+echo(%ESC%[90m  __        ___       ____        _
 echo(  \ \      / (_)_ __ ^|  _ \  ___ ^| ^|_ ___
 echo(   \ \ /\ / /^| ^| '_ \^| ^| ^| ^|/ _ \^| __/ __^|
 echo(    \ V  V / ^| ^| ^| ^| ^| ^|_^| ^| (_) ^| ^|_\__ \

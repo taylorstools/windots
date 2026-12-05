@@ -375,7 +375,7 @@ function Write-Banner {
     Write-Host ""
     foreach ($Row in $Rows) {
         $Row = $Row.Replace([char]"#", [char]0x2588).Replace([char]"^", [char]0x2580).Replace([char]"_", [char]0x2584)
-        Write-Host $Row -ForegroundColor Cyan
+        Write-Host $Row -ForegroundColor DarkGray
     }
 }
 
