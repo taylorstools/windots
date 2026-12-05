@@ -156,7 +156,7 @@ function Import-OfflineRegistry {
 Clear-Host
 $Host.UI.RawUI.WindowTitle = "WinDots ISO Creation"
 Write-Banner
-Write-Heading "WinDots ISO Creation"
+Write-Heading "ISO Creation"
 
 Write-Section "Checking requirements..."
 
