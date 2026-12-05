@@ -14,8 +14,6 @@ echo(   \ \ /\ / /^| ^| '_ \^| ^| ^| ^|/ _ \^| __/ __^|
 echo(    \ V  V / ^| ^| ^| ^| ^| ^|_^| ^| (_) ^| ^|_\__ \
 echo(     \_/\_/  ^|_^|_^| ^|_^|____/ \___/ \__^|___/%ESC%[0m
 echo(
-echo(%ESC%[90m  ----------------------------------------%ESC%[0m
-echo(
 
 :: Delayed expansion stays off at the top level so "!" in typed passwords survives.
 :: It is only turned on, in short setlocal blocks, to write typed values out: delayed
@@ -88,8 +86,8 @@ for %%n in (Administrator Guest DefaultAccount WDAGUtilityAccount) do (
 
 :AskPassword
 echo(
-echo   The password is also the BitLocker startup PIN, typed before Windows starts
-echo   with a US keyboard layout: 4-20 characters, plain ASCII. It is shown as you type.
+echo ===== The password is also the BitLocker startup PIN, typed before Windows starts
+echo ===== with a US keyboard layout: 4-20 characters, plain ASCII. It is shown as you type.
 set "WinPassword="
 set "WinPassword2="
 set /p "WinPassword=Windows password: "
