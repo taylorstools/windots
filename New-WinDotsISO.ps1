@@ -7,7 +7,8 @@
     there, performs modifications to the image to convert it to a WinDots ISO:
 
     - install.wim: default app associations, the offline registry settings in
-      iso/WinDots.reg (SOFTWARE, SYSTEM and Default user hives), the taskbar layout, and
+      iso/WinDots.reg (SOFTWARE, SYSTEM and Default user hives), the taskbar layout, the
+      Start pins (iso/start2.bin), and
       the first-logon bootstrap (WinDots.psm1 and postinstall/Invoke-Bootstrap.ps1 in
       ProgramData\WinDots), which runs before there is a network.
     - boot.wim: setup.exe renamed to setup-windots.exe, startnet.cmd swapped in.
@@ -25,7 +26,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2025-11-11
-    Last Updated: 2026-12-04
+    Last Updated: 2026-12-05
 #>
 
 $ErrorActionPreference = "Stop"
@@ -415,6 +416,18 @@ try {
     }
 
     Copy-Item -LiteralPath $TaskbarLayout -Destination (Join-Path $ShellFolder "LayoutModification.xml") -Force
+
+    # Start reads its pins from start2.bin in the profile's StartMenuExperienceHost package
+    # folder; a new profile starts with the Default profile's copy. There's no way to write
+    # one: it's copied from a PC whose Start is pinned the way it should be.
+    Write-Section "Applying the Start pins to the default user profile..."
+
+    $StartFolder = New-Folder -Path "$Workspace\Users\Default\AppData\Local\Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState"
+    $StartPins   = Save-GitHubFile -Files @("iso/start2.bin") -DownloadDirectory $StartFolder
+
+    if (-not $StartPins) {
+        Write-Step "Could not download iso/start2.bin; Start keeps Microsoft's default pins." -TextColor Yellow
+    }
 
     # The one part of post-install that is baked in: it runs at first logon, before there
     # is a network, then updates the module and fetches everything else from GitHub

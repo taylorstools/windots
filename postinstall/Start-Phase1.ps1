@@ -33,7 +33,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-04
+    Last Updated: 2026-12-05
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -541,6 +541,26 @@ New-Shortcut -Path (Join-Path $StartMenu "Terminal (Admin).lnk") `
     -IconLocation $TerminalIcon `
     -Description "Windows Terminal as administrator"
 
+Write-Section "Adding Open in Terminal (Admin) to the folder background menu..."
+
+# Here rather than in WinDots.reg: it needs the script's full path and the task below. The
+# menu entry runs the script unelevated, which starts the task with the folder as $(Arg0).
+$TerminalHereScript = Save-WinDotsTaskScript -Name "Open-TerminalAdmin.ps1"
+
+Register-WinDotsElevatedTask -TaskName "Terminal (Admin) Here" `
+    -Execute $Conhost `
+    -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$TerminalHereScript`" -Elevated -Path `"`$(Arg0)`"" `
+    -Description "Windows Terminal as administrator in a folder, without a UAC prompt. Started by Open-TerminalAdmin.ps1."
+
+$TerminalHereKey = "HKLM:\SOFTWARE\Classes\Directory\Background\shell\WinDotsTerminalAdmin"
+
+Set-RegValue -Path $TerminalHereKey -Name "MUIVerb" -Value "Open in Terminal (Admin)" -Type String
+Set-RegValue -Path $TerminalHereKey -Name "HasLUAShield" -Value "" -Type String
+
+# %V\. keeps a drive root from ending in a backslash, which would escape the closing quote
+Set-RegValue -Path "$TerminalHereKey\command" -Name "(default)" -Type String `
+    -Value "`"$Conhost`" --headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$TerminalHereScript`" -Path `"%V\.`""
+
 Write-Section "Creating PowerShell ISE (Admin)..."
 
 $Ise = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\PowerShell_ISE.exe"
@@ -559,13 +579,11 @@ else {
     Write-Step "PowerShell ISE is not in this image (check the preset keeps it)." -TextColor Yellow
 }
 
-# The preset removes the 32-bit ISE but leaves its Start menu shortcut behind
-$IseX86 = Join-Path $env:SystemRoot "SysWOW64\WindowsPowerShell\v1.0\PowerShell_ISE.exe"
-
-if (-not (Test-Path -LiteralPath $IseX86 -PathType Leaf)) {
-    Get-ChildItem -LiteralPath (Join-Path $StartMenu "Windows PowerShell") -Filter "*ISE*(x86).lnk" -File -ErrorAction SilentlyContinue |
-        Remove-Path
-}
+# No 32-bit ISE in Start, whether or not the preset's removal left its program behind
+# ("Windows PowerShell ISE 5.1 (x86).lnk", in the all users or this user's Start menu)
+Get-ChildItem -LiteralPath $StartMenu, (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs") `
+    -Filter "*ISE*(x86)*.lnk" -File -Recurse -ErrorAction SilentlyContinue |
+    Remove-Path
 
 # Only on dual-boot PCs whose firmware boots rEFInd
 $Firmware = & {

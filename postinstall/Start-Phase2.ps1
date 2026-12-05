@@ -12,7 +12,6 @@
     - AutoHotkey's startup script (postinstall/WinDots.ahk) and its Startup shortcut,
     - topgrade's config (postinstall/topgrade.toml) and its logon + daily task,
     - a task that keeps removing the desktop shortcuts installers add (logon + every 30 min),
-    - Start pins: the taskbar's apps in the same order (iso/TaskbarLayout.xml), set once,
     - NVCleanstall, run without installing it, when an NVIDIA GPU is present (interactive).
 
     Then, at the very end, with the password typed in WinPE (or asked for here when none
@@ -32,7 +31,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-04
+    Last Updated: 2026-12-05
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -217,59 +216,6 @@ function Register-TopgradeTask {
     Write-Step "topgrade runs at sign-in and daily at noon." -TextColor Green
 }
 
-function Set-StartPins {
-    <#
-    .SYNOPSIS
-        Pins the taskbar's apps to Start, in the same order.
-
-    .DESCRIPTION
-        Reads the pins from iso/TaskbarLayout.xml on GitHub and writes them as the
-        ConfigureStartPins policy, which iso/WinDots.reg leaves empty until now: a pin for an
-        app that isn't installed yet would be dropped. applyOnce: Start applies the list at
-        the next sign-in and then leaves it alone, so pins changed in Start stay changed.
-    #>
-    [CmdletBinding()]
-    param()
-
-    $Layout = @(Save-GitHubFile -Files "iso/TaskbarLayout.xml" -DownloadDirectory $env:TEMP)[0]
-
-    if (-not $Layout) {
-        Write-Step "Could not download TaskbarLayout.xml; Start keeps no pins." -TextColor Yellow
-        return
-    }
-
-    try {
-        [xml]$Xml = Get-Content -LiteralPath $Layout -Raw
-
-        # Taskbar layout entries to Start's pinnedList entries
-        $Pins = @(
-            $Xml.LayoutModificationTemplate.CustomTaskbarLayoutCollection.TaskbarLayout.TaskbarPinList.ChildNodes |
-                Where-Object NodeType -eq "Element" |
-                ForEach-Object {
-                    if ($_.LocalName -eq "UWA") {
-                        [ordered]@{ packagedAppId = $_.AppUserModelID }
-                    }
-                    elseif ($_.DesktopApplicationLinkPath) {
-                        [ordered]@{ desktopAppLink = $_.DesktopApplicationLinkPath }
-                    }
-                    elseif ($_.DesktopApplicationID) {
-                        [ordered]@{ desktopAppId = $_.DesktopApplicationID }
-                    }
-                }
-        )
-
-        $Json = [ordered]@{ applyOnce = $true; pinnedList = $Pins } | ConvertTo-Json -Depth 3 -Compress
-
-        Set-RegValue -Path "HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Start" -Name "ConfigureStartPins" `
-            -Value $Json -Type String
-
-        Write-Step "Start pins the taskbar's $($Pins.Count) apps from the next sign-in." -TextColor Green
-    }
-    finally {
-        Remove-Path -Path $Layout
-    }
-}
-
 function Register-DesktopShortcutTask {
     <#
     .SYNOPSIS
@@ -358,6 +304,8 @@ function Read-AccountPassword {
     [CmdletBinding()]
     [OutputType([securestring])]
     param()
+
+    Write-Section "No account password was staged from WinPE."
 
     while ($true) {
         $First  = Read-Host -Prompt "Password for $env:USERNAME (also the BitLocker PIN, 4-20 characters)" -AsSecureString
@@ -511,6 +459,8 @@ Confirm-Admin
 # Phase 1's auto sign-in got us here; the end of this phase sets the permanent one
 Disable-AutoLogon
 
+Write-Section "Checking the Internet connection..."
+
 while (-not (Wait-InternetConnectivity -TimeoutSec 60)) {
     Write-Step "No Internet connection. Plug in Ethernet or pick a Wi-Fi network from the taskbar." -TextColor Yellow
     Wait-Host "Press any key to check again..."
@@ -523,6 +473,8 @@ Update-WinDotsModule
 #region Software
 
 Write-Heading "Software"
+
+Write-Section "Checking winget..."
 
 if (-not (Wait-Winget)) {
     Exit-WinDots -Message "winget did not become ready. Sign out and back in to run Phase 2 again."
@@ -560,9 +512,6 @@ Register-TopgradeTask
 
 Write-Section "Desktop app shortcuts..."
 Register-DesktopShortcutTask
-
-Write-Section "Start pins..."
-Set-StartPins
 
 Write-Section "NVIDIA driver..."
 Install-NvidiaDriver

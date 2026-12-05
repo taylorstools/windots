@@ -14,6 +14,7 @@ echo(   \ \ /\ / /^| ^| '_ \^| ^| ^| ^|/ _ \^| __/ __^|
 echo(    \ V  V / ^| ^| ^| ^| ^| ^|_^| ^| (_) ^| ^|_\__ \
 echo(     \_/\_/  ^|_^|_^| ^|_^|____/ \___/ \__^|___/%ESC%[0m
 echo(
+echo(
 
 :: Delayed expansion stays off at the top level so "!" in typed passwords survives.
 :: It is only turned on, in short setlocal blocks, to write typed values out: delayed

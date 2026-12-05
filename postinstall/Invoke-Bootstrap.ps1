@@ -82,7 +82,7 @@ function Install-DriverFolder {
     [CmdletBinding()]
     param()
 
-    Write-Step "Windows Update is removed, so drivers come from a folder you pick: this model's"
+    Write-Section "Windows Update is removed, so drivers come from a folder you pick: this model's"
     Write-Step "harvested driver folder (on a USB stick, or the NAS if Ethernet already works)."
 
     if (-not (Read-YesNo "Install drivers from a folder?" -Default Yes)) {
@@ -173,7 +173,7 @@ function Connect-StagedWiFi {
             Select-Object -First 1
 
         if (-not $Adapter) {
-            Write-Step "No Wi-Fi adapter found (no driver?). Deleting the staged Wi-Fi credentials." -TextColor Yellow
+            Write-Section "No Wi-Fi adapter found (no driver?). Deleting the staged Wi-Fi credentials." -TextColor Yellow
             return
         }
 
@@ -252,7 +252,7 @@ Protect-WinDotsFolder -Path (Get-WinDotsRoot)
 Disable-AutoLogon
 
 if (-not (Protect-WinDotsAccountPassword)) {
-    Write-Step "No account password was staged from WinPE. Phase 2 will ask for it at the end." -TextColor Yellow
+    Write-Section "No account password was staged from WinPE. Phase 2 will ask for it at the end." -TextColor Yellow
 }
 
 #endregion Prerequisites
@@ -269,6 +269,8 @@ Install-DriverFolder
 Write-Heading "Network"
 
 Connect-StagedWiFi
+
+Write-Section "Checking the Internet connection..."
 
 while (-not (Wait-InternetConnectivity -TimeoutSec 60)) {
     Write-Step "No Internet connection. Plug in Ethernet or pick a Wi-Fi network from the taskbar." -TextColor Yellow
