@@ -21,7 +21,8 @@
     - the Terminal (Admin) and PowerShell ISE (Admin) tasks and shortcuts, Boot to NixOS
       on rEFInd dual-boot PCs, and the NAS auto-mount logon task,
     - the wallpapers repo (wallpapers and account picture), the account picture, a daily
-      task that keeps both current, and the desktop slideshow (set at the next sign-in).
+      task that keeps both current, the desktop slideshow (set at the next sign-in) and a
+      logon task that keeps the lock screen picture the same as the wallpaper.
 
     Then it registers Phase 2 as the logon task, arms auto sign-in and reboots.
 
@@ -692,7 +693,25 @@ $SlideshowScript = Save-WinDotsTaskScript -Name "Set-WallpaperSlideshow.ps1"
 Set-RegValue -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce" -Name "WinDots Wallpaper Slideshow" `
     -Value "`"$Conhost`" --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$SlideshowScript`"" -Type String
 
-Write-Step "Wallpapers and the account picture sync daily; the slideshow (shuffled, every 10 minutes) and the picture show from the next sign-in." -TextColor Green
+# Keeps running from sign-in, as this user and not elevated, for the same reason
+$LockScreenScript = Save-WinDotsTaskScript -Name "Sync-LockScreen.ps1"
+
+$LockScreenTask = @{
+    TaskName    = "Sync Lock Screen"
+    TaskPath    = "\WinDots\"
+    Description = "Keeps the lock screen picture the same as the desktop wallpaper, from sign-in."
+    Action      = New-ScheduledTaskAction -Execute $Conhost `
+                      -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$LockScreenScript`""
+    Trigger     = New-ScheduledTaskTrigger -AtLogOn -User "$env:COMPUTERNAME\$env:USERNAME"
+    Principal   = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+    Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                      -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+                      -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+}
+
+Register-ScheduledTask @LockScreenTask -Force | Out-Null
+
+Write-Step "Wallpapers and the account picture sync daily; the slideshow (shuffled, every 10 minutes), the picture and the matching lock screen show from the next sign-in." -TextColor Green
 
 #endregion Wallpapers
 
