@@ -216,7 +216,7 @@ SOFTWARE hive:
 - `Policies\Microsoft\Teams` `DisableInstallation` = 1; `Policies\Microsoft\Windows\Windows Mail` `PreventRun` = 1. Belt-and-braces against reinstalls. (tiny11)
 - `Policies\Microsoft\SQMClient\Windows` `CEIPEnable` = 0. (Atlas)
 - `Policies\Microsoft\Windows NT\DNSClient` `EnableMulticast` = 0: disable LLMNR (spoofable). It also turns off mDNS, so `.local` names stop resolving: the NAS is reached as `tower.lan` (router DNS) instead of `tower.local`, which on this network only resolves by multicast (found on the VM install: the NAS drive never mapped). (Atlas)
-- `Microsoft\PolicyManager\current\device\Start` `ConfigureStartPins` (REG_SZ) = `{"pinnedList": [{}]}`: empty default Start pins. Test that pins can still be changed afterwards. (tiny11)
+- `Microsoft\PolicyManager\current\device\Start` `ConfigureStartPins` (REG_SZ) = `{"pinnedList": [{}]}`: empty default Start pins. (tiny11) At the end, `Start-Phase2.ps1` (`Set-StartPins`) replaces it with the taskbar's pins from `iso/TaskbarLayout.xml`, same order, with `"applyOnce": true` so pins changed in Start stay changed. Test on the VM that the pins appear after the final reboot and that unpinning one sticks across sign-ins.
 
 SYSTEM hive (needs `Windows\System32\Config\SYSTEM` loaded; use `ControlSet001`):
 - `Control\Session Manager` `DisableWpbtExecution` = 1: blocks firmware (WPBT) from injecting OEM installers at boot, e.g. ASUS Armoury Crate / MyASUS auto-install on the ProArt. (ReviOS)

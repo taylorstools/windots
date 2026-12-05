@@ -11,6 +11,8 @@
     - the winget apps in $Apps, machine-wide wherever the package offers it,
     - AutoHotkey's startup script (postinstall/WinDots.ahk) and its Startup shortcut,
     - topgrade's config (postinstall/topgrade.toml) and its logon + daily task,
+    - a task that keeps removing the desktop shortcuts installers add (logon + every 30 min),
+    - Start pins: the taskbar's apps in the same order (iso/TaskbarLayout.xml), set once,
     - NVCleanstall, run without installing it, when an NVIDIA GPU is present (interactive).
 
     Then, at the very end, with the password typed in WinPE (or asked for here when none
@@ -215,26 +217,109 @@ function Register-TopgradeTask {
     Write-Step "topgrade runs at sign-in and daily at noon." -TextColor Green
 }
 
+function Set-StartPins {
+    <#
+    .SYNOPSIS
+        Pins the taskbar's apps to Start, in the same order.
+
+    .DESCRIPTION
+        Reads the pins from iso/TaskbarLayout.xml on GitHub and writes them as the
+        ConfigureStartPins policy, which iso/WinDots.reg leaves empty until now: a pin for an
+        app that isn't installed yet would be dropped. applyOnce: Start applies the list at
+        the next sign-in and then leaves it alone, so pins changed in Start stay changed.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $Layout = @(Save-GitHubFile -Files "iso/TaskbarLayout.xml" -DownloadDirectory $env:TEMP)[0]
+
+    if (-not $Layout) {
+        Write-Step "Could not download TaskbarLayout.xml; Start keeps no pins." -TextColor Yellow
+        return
+    }
+
+    try {
+        [xml]$Xml = Get-Content -LiteralPath $Layout -Raw
+
+        # Taskbar layout entries to Start's pinnedList entries
+        $Pins = @(
+            $Xml.LayoutModificationTemplate.CustomTaskbarLayoutCollection.TaskbarLayout.TaskbarPinList.ChildNodes |
+                Where-Object NodeType -eq "Element" |
+                ForEach-Object {
+                    if ($_.LocalName -eq "UWA") {
+                        [ordered]@{ packagedAppId = $_.AppUserModelID }
+                    }
+                    elseif ($_.DesktopApplicationLinkPath) {
+                        [ordered]@{ desktopAppLink = $_.DesktopApplicationLinkPath }
+                    }
+                    elseif ($_.DesktopApplicationID) {
+                        [ordered]@{ desktopAppId = $_.DesktopApplicationID }
+                    }
+                }
+        )
+
+        $Json = [ordered]@{ applyOnce = $true; pinnedList = $Pins } | ConvertTo-Json -Depth 3 -Compress
+
+        Set-RegValue -Path "HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Start" -Name "ConfigureStartPins" `
+            -Value $Json -Type String
+
+        Write-Step "Start pins the taskbar's $($Pins.Count) apps from the next sign-in." -TextColor Green
+    }
+    finally {
+        Remove-Path -Path $Layout
+    }
+}
+
+function Register-DesktopShortcutTask {
+    <#
+    .SYNOPSIS
+        Removes the desktop shortcuts installers add, now, at sign-in and every 30 minutes.
+
+    .DESCRIPTION
+        App updates put deleted desktop shortcuts back, so this repeats; Invoke-Topgrade.ps1
+        also starts it after each run. Remove-DesktopAppShortcut.ps1 says which shortcuts
+        count as an app's. Highest privileges, for the Public Desktop.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $Script = Save-WinDotsTaskScript -Name "Remove-DesktopAppShortcut.ps1"
+
+    $TaskParams = @{
+        TaskName    = "Remove Desktop App Shortcuts"
+        TaskPath    = "\WinDots\"
+        Description = "Removes the desktop shortcuts installers and app updates add, and keeps the ones you made."
+        Action      = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot "System32\conhost.exe") `
+                          -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Script`""
+        # No RepetitionDuration: repeats indefinitely
+        Trigger     = @(
+                          New-ScheduledTaskTrigger -AtLogOn -User "$env:COMPUTERNAME\$env:USERNAME"
+                          New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 30)
+                      )
+        Principal   = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+        Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+                          -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    }
+
+    Register-ScheduledTask @TaskParams -Force | Out-Null
+    Start-ScheduledTask -TaskPath "\WinDots\" -TaskName "Remove Desktop App Shortcuts"
+    Write-Step "App shortcuts are removed from the desktop now, at sign-in and every 30 minutes." -TextColor Green
+}
+
 function Install-NvidiaDriver {
     <#
     .SYNOPSIS
         Runs NVCleanstall, without installing it, when an NVIDIA GPU is present.
 
     .DESCRIPTION
-        Without a driver the GPU shows as "Microsoft Basic Display Adapter", so it is found
-        by PCI vendor ID (VEN_10DE) and display class code (CC_03xx), which also skips
-        NVIDIA HDMI audio. NVCleanstall has no command-line options for its components or
-        tweaks, so this opens it and waits for you to click through.
+        Get-NvidiaGpu finds the GPU even without a driver; Phase 1 skipped NVIDIA's drivers
+        in the driver folder for this. NVCleanstall has no command-line options for its
+        components or tweaks, so this opens it and waits for you to click through.
     #>
     [CmdletBinding()]
     param()
 
-    $NvidiaGpu = Get-CimInstance -ClassName Win32_PnPEntity |
-        Where-Object {
-            $_.PNPDeviceID -like "PCI\VEN_10DE*" -and
-            (@($_.HardwareID) + @($_.CompatibleID)) -match '^PCI\\VEN_10DE&CC_03'
-        } |
-        Select-Object -First 1
+    $NvidiaGpu = Get-NvidiaGpu
 
     if (-not $NvidiaGpu) {
         Write-Step "No NVIDIA GPU found."
@@ -472,6 +557,12 @@ Install-AutoHotkeyScript
 
 Write-Section "topgrade..."
 Register-TopgradeTask
+
+Write-Section "Desktop app shortcuts..."
+Register-DesktopShortcutTask
+
+Write-Section "Start pins..."
+Set-StartPins
 
 Write-Section "NVIDIA driver..."
 Install-NvidiaDriver

@@ -73,6 +73,11 @@ function Install-DriverFolder {
     <#
     .SYNOPSIS
         Asks for a folder of INF drivers and installs every one that matches this PC.
+
+    .DESCRIPTION
+        On a PC with an NVIDIA GPU, Phase 2 installs its driver with NVCleanstall, so the
+        folder's NVIDIA drivers (Test-NvidiaDriverInf) are skipped and the rest are added
+        one INF at a time. Otherwise one pnputil call adds the whole folder.
     #>
     [CmdletBinding()]
     param()
@@ -91,15 +96,49 @@ function Install-DriverFolder {
         return
     }
 
-    Write-Section "Installing drivers from $Folder..."
+    $Infs   = @(Get-ChildItem -LiteralPath $Folder -Filter "*.inf" -File -Recurse -ErrorAction SilentlyContinue)
+    $Nvidia = @()
 
-    & pnputil.exe /add-driver (Join-Path $Folder "*.inf") /subdirs /install
+    if (Get-NvidiaGpu) {
+        $Nvidia = @($Infs | Where-Object { Test-NvidiaDriverInf -Path $_.FullName })
+    }
 
-    switch ($LASTEXITCODE) {
-        0       { Write-Step "Drivers installed." -TextColor Green }
-        3010    { Write-Step "Drivers installed; some finish at the reboot at the end of this phase." -TextColor Green }
-        259     { Write-Step "No driver in that folder matched this PC's hardware." -TextColor Yellow }
-        default { Write-Step "pnputil exited with $LASTEXITCODE; check the output above." -TextColor Yellow }
+    if (-not $Nvidia) {
+        Write-Section "Installing drivers from $Folder..."
+
+        & pnputil.exe /add-driver (Join-Path $Folder "*.inf") /subdirs /install
+        $ExitCodes = @($LASTEXITCODE)
+    }
+    else {
+        Write-Step "NVIDIA GPU found: Phase 2 installs its driver with NVCleanstall, so these are skipped:" -TextColor Yellow
+        $Nvidia | ForEach-Object { Write-Step "- $($_.FullName.Substring($Folder.Length).TrimStart('\'))" -TextColor Yellow }
+
+        $Infs = @($Infs | Where-Object { $_.FullName -notin $Nvidia.FullName })
+
+        Write-Section "Installing $($Infs.Count) drivers from $Folder..."
+
+        $ExitCodes = @(
+            foreach ($Inf in $Infs) {
+                & pnputil.exe /add-driver $Inf.FullName /install
+                $LASTEXITCODE
+            }
+        )
+    }
+
+    # pnputil: 0 installed, 3010 installed but needs a reboot, 259 nothing matched this PC
+    $Failed = @($ExitCodes | Where-Object { $_ -notin 0, 3010, 259 })
+
+    if ($Failed) {
+        Write-Step "pnputil reported errors ($(($Failed | Select-Object -Unique) -join ', ')); check the output above." -TextColor Yellow
+    }
+    elseif ($ExitCodes -contains 3010) {
+        Write-Step "Drivers installed; some finish at the reboot at the end of this phase." -TextColor Green
+    }
+    elseif ($ExitCodes -contains 0) {
+        Write-Step "Drivers installed." -TextColor Green
+    }
+    else {
+        Write-Step "No driver in that folder matched this PC's hardware." -TextColor Yellow
     }
 }
 

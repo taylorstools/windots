@@ -19,7 +19,9 @@
     - per-user values that live in UsrClass.dat (no automatic folder type discovery),
     - PowerShell remoting, with RDP and WinRM firewall rules scoped to the local subnet,
     - the Terminal (Admin) and PowerShell ISE (Admin) tasks and shortcuts, Boot to NixOS
-      on rEFInd dual-boot PCs, and the NAS auto-mount logon task.
+      on rEFInd dual-boot PCs, and the NAS auto-mount logon task,
+    - the wallpapers repo (wallpapers and account picture), the account picture, a daily
+      task that keeps both current, and the desktop slideshow (set at the next sign-in).
 
     Then it registers Phase 2 as the logon task, arms auto sign-in and reboots.
 
@@ -613,6 +615,68 @@ $NasTask = @{
 Register-ScheduledTask @NasTask -Force | Out-Null
 
 #endregion Shortcuts and tasks
+
+#region Wallpapers
+
+Write-Section "Downloading wallpapers and the account picture..."
+
+# The wallpapers repo (wallpapers\ and pfp\), mirrored to ProgramData\WinDots\Wallpapers
+$WallpaperScript = Save-WinDotsTaskScript -Name "Sync-Wallpapers.ps1"
+$PictureScript   = Save-WinDotsTaskScript -Name "Set-AccountPicture.ps1"
+$UserSid         = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+
+try {
+    & $WallpaperScript
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Step "Not every file downloaded; the daily task tries again." -TextColor Yellow
+    }
+}
+catch {
+    Write-Step "Could not download the wallpapers: $($_.Exception.Message). The daily task tries again." -TextColor Yellow
+}
+
+try {
+    & $PictureScript -UserSid $UserSid
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Step "The account picture isn't set; the daily task tries again." -TextColor Yellow
+    }
+}
+catch {
+    Write-Step "Could not set the account picture: $($_.Exception.Message). The daily task tries again." -TextColor Yellow
+}
+
+$PowerShellArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File"
+
+# SYSTEM: the folder is limited to SYSTEM and Administrators, and it needs no one signed in.
+# The actions run in order: the picture is set from the pfp.png just synced
+$WallpaperTask = @{
+    TaskName    = "Sync Wallpapers"
+    TaskPath    = "\WinDots\"
+    Description = "Mirrors the wallpapers repo to ProgramData\WinDots\Wallpapers, then sets the account picture from its pfp.png when it changed, daily."
+    Action      = @(
+                      New-ScheduledTaskAction -Execute "powershell.exe" -Argument "$PowerShellArgs `"$WallpaperScript`""
+                      New-ScheduledTaskAction -Execute "powershell.exe" -Argument "$PowerShellArgs `"$PictureScript`" -UserSid $UserSid"
+                  )
+    Trigger     = New-ScheduledTaskTrigger -Daily -At "12:00"
+    Principal   = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+                      -RunOnlyIfNetworkAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+}
+
+Register-ScheduledTask @WallpaperTask -Force | Out-Null
+
+# Explorer hosts the desktop wallpaper interface, and COM doesn't connect this elevated
+# session to it, so the slideshow is set from RunOnce at the next sign-in, not elevated
+$SlideshowScript = Save-WinDotsTaskScript -Name "Set-WallpaperSlideshow.ps1"
+
+Set-RegValue -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce" -Name "WinDots Wallpaper Slideshow" `
+    -Value "`"$Conhost`" --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$SlideshowScript`"" -Type String
+
+Write-Step "Wallpapers and the account picture sync daily; the slideshow (shuffled, every 10 minutes) and the picture show from the next sign-in." -TextColor Green
+
+#endregion Wallpapers
 
 #region Stage Phase 2
 

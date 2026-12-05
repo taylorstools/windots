@@ -1686,6 +1686,77 @@ namespace WinDots
     $true
 }
 
+function Get-NvidiaGpu {
+    <#
+    .SYNOPSIS
+        Returns this PC's NVIDIA GPU (a Win32_PnPEntity), or nothing when there is none.
+
+    .DESCRIPTION
+        Works before any driver is installed: without one the GPU shows as "Microsoft
+        Basic Display Adapter", so it is found by PCI vendor ID (VEN_10DE) and display
+        class code (CC_03xx), which also leaves out NVIDIA HDMI audio. Phase 2 runs
+        NVCleanstall when this finds one, so Phase 1 skips NVIDIA's drivers in a driver
+        folder.
+
+    .EXAMPLE
+        if (Get-NvidiaGpu) { "NVCleanstall will run in Phase 2" }
+    #>
+    [CmdletBinding()]
+    param()
+
+    @(
+        Get-CimInstance -ClassName Win32_PnPEntity |
+            Where-Object {
+                $_.PNPDeviceID -like "PCI\VEN_10DE*" -and
+                (@($_.HardwareID) + @($_.CompatibleID)) -match '^PCI\\VEN_10DE&CC_03'
+            }
+    )[0]
+}
+
+function Test-NvidiaDriverInf {
+    <#
+    .SYNOPSIS
+        Tells whether a driver INF is NVIDIA's: its provider is NVIDIA, or it is for an
+        NVIDIA device (VEN_10DE: the GPU, its HDMI audio, its USB-C controller).
+
+    .DESCRIPTION
+        The provider check matches tools/Export-Drivers.ps1, which leaves out the same
+        drivers by ProviderName. A provider written as %Token% is looked up in the INF's
+        [Strings]. ReadAllText reads both ANSI and UTF-16 INFs (by their byte order mark).
+
+    .EXAMPLE
+        Test-NvidiaDriverInf -Path "D:\Drivers\nv_dispig.inf_amd64_0123\nv_dispig.inf"
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $Text = [System.IO.File]::ReadAllText($Path)
+
+    if ($Text -match 'VEN_10DE') {
+        return $true
+    }
+
+    if ($Text -notmatch '(?im)^[ \t]*Provider[ \t]*=[ \t]*([^;\r\n]+)') {
+        return $false
+    }
+
+    $Provider = $Matches[1].Trim().Trim('"')
+
+    if ($Provider -match '^%(.+)%$') {
+        $Token = [regex]::Escape($Matches[1])
+
+        if ($Text -match "(?im)^[ \t]*$Token[ \t]*=[ \t]*`"?([^`";\r\n]*)") {
+            $Provider = $Matches[1]
+        }
+    }
+
+    $Provider -match 'NVIDIA'
+}
+
 function Register-WinDotsElevatedTask {
     <#
     .SYNOPSIS

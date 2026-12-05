@@ -156,7 +156,7 @@ Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Device Metadata]
 "PreventDeviceMetadataFromNetwork"=dword:00000001
 
-; --- Empty default Start pins ---
+; --- Empty default Start pins (Start-Phase2.ps1 pins the taskbar's apps once they're installed) ---
 [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PolicyManager\current\device\Start]
 "ConfigureStartPins"="{\"pinnedList\": [{}]}"
 
@@ -317,16 +317,29 @@ Windows Registry Editor Version 5.00
 "MMTaskbarGlomLevel"=dword:00000002
 "ShowCopilotButton"=dword:00000000
 "Start_AccountNotifications"=dword:00000000
+; Start: no recommendations for tips, shortcuts, new apps
+"Start_IrisRecommendations"=dword:00000000
 "LastActiveClick"=dword:00000001
 "TaskbarAnimations"=dword:00000000
 "IconsOnly"=dword:00000000
 "ListviewAlphaSelect"=dword:00000001
 "ListviewShadow"=dword:00000001
+; File Explorer: View > Show > Item check boxes
+"AutoCheckSelect"=dword:00000001
 ; Smaller taskbar buttons (Settings > Personalization > Taskbar > Taskbar behaviors)
 "TaskbarSize"=dword:00000001
 
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings]
 "TaskbarEndTask"=dword:00000001
+
+; --- Start: All apps as a list; no recently added apps, most used apps or recent files ---
+; AllAppsViewMode: 0 Category, 1 Grid, 2 List. ShowSuggestedFiles only hides Start's recent
+; files; jump lists and File Explorer's recent files stay (Start_TrackDocs would drop all three)
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Start]
+"AllAppsViewMode"=dword:00000002
+"ShowRecentList"=dword:00000000
+"ShowFrequentList"=dword:00000000
+"ShowSuggestedFiles"=dword:00000000
 
 [HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\Explorer]
 "DisableSearchBoxSuggestions"=dword:00000001

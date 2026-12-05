@@ -69,5 +69,8 @@ try {
     }
 }
 finally {
+    # Updates put back the desktop shortcuts that task removes
+    Start-ScheduledTask -TaskPath "\WinDots\" -TaskName "Remove Desktop App Shortcuts" -ErrorAction SilentlyContinue
+
     Stop-Transcript | Out-Null
 }
