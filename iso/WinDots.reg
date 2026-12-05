@@ -183,6 +183,15 @@ Windows Registry Editor Version 5.00
 "NoDriveTypeAutoRun"=dword:000000ff
 "NoAutorun"=dword:00000001
 
+; --- PowerShell execution policy RemoteSigned for this machine (Set-ExecutionPolicy -Scope
+;     LocalMachine writes the same values): local scripts run, downloaded ones need a
+;     signature or Unblock-File. 64-bit and 32-bit Windows PowerShell keep their own. ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell]
+"ExecutionPolicy"="RemoteSigned"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell]
+"ExecutionPolicy"="RemoteSigned"
+
 ; --- Windows Script Host off; risky script types open in Notepad instead of running ---
 [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Script Host\Settings]
 "Enabled"=dword:00000000

@@ -256,8 +256,7 @@ function Update-GitHubFile {
     $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) "WinDotsUpdate-$([Guid]::NewGuid())"
 
     try {
-        $DownloadedPath = Save-GitHubFile -Files $RepoFile -DownloadDirectory $TempDir |
-            Select-Object -First 1
+        $DownloadedPath = @(Save-GitHubFile -Files $RepoFile -DownloadDirectory $TempDir)[0]
 
         if (-not $DownloadedPath -or -not (Test-Path -LiteralPath $DownloadedPath -PathType Leaf)) {
             Show-Error "Could not download $RepoFile from GitHub, keeping the local file."
@@ -341,7 +340,7 @@ function Save-WinDotsTaskScript {
 
     Remove-Path -Path (Join-Path $Folder $Name)
 
-    $Script = Save-GitHubFile -Files "postinstall/Scripts/$Name" -DownloadDirectory $Folder | Select-Object -First 1
+    $Script = @(Save-GitHubFile -Files "postinstall/Scripts/$Name" -DownloadDirectory $Folder)[0]
 
     if (-not $Script -or -not (Test-Path -LiteralPath $Script -PathType Leaf)) {
         throw "Could not download $Name from GitHub."
@@ -1525,8 +1524,7 @@ function Register-WinDotsPhase {
         $ScriptName = "Start-Phase$Phase.ps1"
         Remove-Path -Path (Join-Path $Root $ScriptName)
 
-        $ScriptPath = Save-GitHubFile -Files "postinstall/$ScriptName" -DownloadDirectory $Root |
-            Select-Object -First 1
+        $ScriptPath = @(Save-GitHubFile -Files "postinstall/$ScriptName" -DownloadDirectory $Root)[0]
 
         if (-not $ScriptPath -or -not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) {
             throw "Could not stage $ScriptName from GitHub."
@@ -1691,17 +1689,20 @@ namespace WinDots
 function Register-WinDotsElevatedTask {
     <#
     .SYNOPSIS
-        Registers an on-demand task that runs a command elevated for any administrator.
+        Registers an on-demand task that runs a command elevated for the signed-in user.
 
     .DESCRIPTION
         "Run with highest privileges" starts elevated without a UAC prompt; a
-        shortcut then just runs the task with schtasks.exe. The principal is
-        the Administrators group, so the task runs in the session of whichever
-        administrator starts it and nothing user-specific is hard-coded.
+        shortcut then just runs the task with schtasks.exe, from the user's normal,
+        unelevated token. The task's access list comes from the elevated session
+        that registers it, which gives it to Administrators, and an unelevated
+        token only has Administrators as deny-only: schtasks /run gets "Access is
+        denied". So the task gets an extra entry letting this user (post-install's
+        account, also its principal) read and run it.
         No time limit, and several instances can run at once.
 
     .EXAMPLE
-        Register-WinDotsElevatedTask -TaskName "Terminal (Admin)" -Execute "wt.exe"
+        Register-WinDotsElevatedTask -TaskName "PowerShell ISE (Admin)" -Execute "PowerShell_ISE.exe"
     #>
     [CmdletBinding()]
     param(
@@ -1723,7 +1724,8 @@ function Register-WinDotsElevatedTask {
         TaskName  = $TaskName
         TaskPath  = "\WinDots\"
         Action    = New-ScheduledTaskAction @ActionParams
-        Principal = New-ScheduledTaskPrincipal -GroupId "BUILTIN\Administrators" -RunLevel Highest
+        Principal = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" `
+                        -LogonType Interactive -RunLevel Highest
         Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
                         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel
     }
@@ -1731,6 +1733,19 @@ function Register-WinDotsElevatedTask {
     if ($Description) { $TaskParams.Description = $Description }
 
     Register-ScheduledTask @TaskParams -Force -ErrorAction Stop | Out-Null
+
+    # Let this user read (GR) and run (GX) the task without elevating. GetSecurityDescriptor(4)
+    # returns just the access list, so the new entry is appended to it. The principal already
+    # gets read-only (FR), which is not enough to run it; Windows stores GRGX as 0x1200a9.
+    $UserSid  = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $Service  = New-Object -ComObject Schedule.Service
+    $Service.Connect()
+    $Task     = $Service.GetFolder("\WinDots").GetTask($TaskName)
+    $Sddl     = $Task.GetSecurityDescriptor(4)
+
+    if ($Sddl -notmatch [regex]::Escape("(A;;0x1200a9;;;$UserSid)")) {
+        $Task.SetSecurityDescriptor("$Sddl(A;;GRGX;;;$UserSid)", 0)
+    }
 }
 
 #endregion Post-install

@@ -215,7 +215,7 @@ SOFTWARE hive:
 - `Microsoft\WindowsUpdate\Orchestrator\UScheduler\OutlookUpdate` and `...\DevHomeUpdate` `workCompleted` = 1, and delete `...\UScheduler_Oobe\OutlookUpdate` / `DevHomeUpdate`. Stops the update orchestrator reinstalling new Outlook / Dev Home (UsoSvc is kept). (tiny11)
 - `Policies\Microsoft\Teams` `DisableInstallation` = 1; `Policies\Microsoft\Windows\Windows Mail` `PreventRun` = 1. Belt-and-braces against reinstalls. (tiny11)
 - `Policies\Microsoft\SQMClient\Windows` `CEIPEnable` = 0. (Atlas)
-- `Policies\Microsoft\Windows NT\DNSClient` `EnableMulticast` = 0: disable LLMNR (spoofable). `\\tower.local` uses mDNS/DNS, not LLMNR. (Atlas)
+- `Policies\Microsoft\Windows NT\DNSClient` `EnableMulticast` = 0: disable LLMNR (spoofable). It also turns off mDNS, so `.local` names stop resolving: the NAS is reached as `tower.lan` (router DNS) instead of `tower.local`, which on this network only resolves by multicast (found on the VM install: the NAS drive never mapped). (Atlas)
 - `Microsoft\PolicyManager\current\device\Start` `ConfigureStartPins` (REG_SZ) = `{"pinnedList": [{}]}`: empty default Start pins. Test that pins can still be changed afterwards. (tiny11)
 
 SYSTEM hive (needs `Windows\System32\Config\SYSTEM` loaded; use `ControlSet001`):
@@ -226,7 +226,7 @@ SYSTEM hive (needs `Windows\System32\Config\SYSTEM` loaded; use `ControlSet001`)
 
 ### Add to post-install (needs the running OS or a real user profile)
 
-- Disable feature-flag usage reporting: `schtasks /Change /Disable /TN "\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting"` and delete value `CriticalMaintenance_UsageDataReporting` under `HKLM\SYSTEM\CurrentControlSet\Control\Ubpm`. (Atlas)
+- Disable feature-flag usage reporting: `schtasks /Change /Disable /TN "\Microsoft\Windows\Flighting\FeatureConfig\UsageDataReporting"`. (Deleting value `CriticalMaintenance_UsageDataReporting` under `HKLM\SYSTEM\CurrentControlSet\Control\Ubpm` was dropped: only SYSTEM may write that key, so an administrator gets "Requested registry access is not allowed". The task is disabled either way.) (Atlas)
 - Disable `\Microsoft\Windows\Application Experience\PcaPatchDbTask` (PcaSvc is already disabled). (Atlas)
 - Auto folder type discovery off: `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell` `FolderType` (REG_SZ) = `NotSpecified`. Lives in UsrClass.dat, which doesn't exist offline, so it has to be set per user after logon. Noticeably faster Explorer on large folders. (Atlas, ReviOS)
 - Fallback if the offline ReserveManager value isn't set: `DISM /Online /Set-ReservedStorageState /State:Disabled`.
@@ -314,14 +314,14 @@ A scheduled task with "Run with highest privileges" starts elevated without a pr
 1. **Task (post-install, needs the running OS):**
    ```powershell
    $Action = New-ScheduledTaskAction -Execute "wt.exe"
-   $Principal = New-ScheduledTaskPrincipal -GroupId "BUILTIN\Administrators" -RunLevel Highest
+   $Principal = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Highest
    $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan) -MultipleInstances Parallel
 
    Register-ScheduledTask -TaskName "Terminal (Admin)" -TaskPath "\WinDots\" -Action $Action -Principal $Principal -Settings $Settings -Force | Out-Null
    ```
-   - Group principal = runs in the session of whichever admin is signed in, so nothing user-specific is hard-coded.
+   - The shortcut runs the task from the user's unelevated token. A task registered from an elevated session gets an access list for Administrators (deny-only in that token), and its principal only gets read (`FR`), so `schtasks /run` says "Access is denied" and the shortcut does nothing (seen on the VM install). `Register-WinDotsElevatedTask` adds `(A;;GRGX;;;<user SID>)` with the Task Scheduler COM API's `SetSecurityDescriptor`.
    - `-ExecutionTimeLimit (New-TimeSpan)` (zero) = no 72-hour kill; `Parallel` allows more than one admin window.
-   - `wt.exe` is an app execution alias in the user's `WindowsApps` folder (on PATH). Verify it resolves from the task on the VM; if not, point `-Execute` at `$env:LOCALAPPDATA\Microsoft\WindowsApps\wt.exe` with a user principal instead.
+   - `wt.exe` is an app execution alias in the user's `WindowsApps` folder (on PATH); `Start-Phase1.ps1` gives the task its full path, `$env:LOCALAPPDATA\Microsoft\WindowsApps\wt.exe`.
 2. **Shortcut:** `%ProgramData%\Microsoft\Windows\Start Menu\Programs\Terminal (Admin).lnk`
    - Target: `C:\Windows\System32\conhost.exe --headless C:\Windows\System32\schtasks.exe /run /tn "\WinDots\Terminal (Admin)"`
    - `conhost --headless` stops a console window flashing up (with Terminal as the default terminal, a bare `schtasks.exe` shortcut would briefly open a Terminal tab). Fallback if that misbehaves: target `schtasks.exe` directly with the shortcut set to run minimized.
@@ -390,7 +390,7 @@ How it works: rEFInd remembers the last chosen entry in the EFI variable `Previo
    - Needs an elevated process: admins hold `SeSystemEnvironmentPrivilege` but it's disabled by default, hence `EnablePrivilege`. `AdjustTokenPrivileges` returns true even when it fails to enable it, so the code also checks for `ERROR_NOT_ALL_ASSIGNED`.
    - **Verify the byte layout against the NixOS side before trusting it.** On NixOS, `hexdump -C /sys/firmware/efi/efivars/PreviousBoot-36d08fa7-cf0b-42f5-8f14-68df73ed3740` after booting Windows: the first 4 bytes (`07 00 00 00`) are the efivarfs attribute header, not data; the rest (UTF-16LE name, `20 00`, `00 00`) is what `$Data` must match. Also compare with how your existing NixOS Python script writes it.
    - **`use_nvram`:** if rEFInd is set to `use_nvram false`, it keeps `PreviousBoot` in a file under its own folder on the ESP instead of NVRAM, and this method won't work. The NixOS script working via efivars means NVRAM is in use; keep it that way (or switch this script to writing the file on the ESP via `mountvol`).
-2. **No UAC prompt:** same pattern as *Terminal (Admin)*: a scheduled task `\WinDots\Boot to NixOS` (group principal `BUILTIN\Administrators`, `-RunLevel Highest`) running `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$env:ProgramData\WinDots\Restart-ToNixOS.ps1"`.
+2. **No UAC prompt:** same pattern as *Terminal (Admin)*: a scheduled task `\WinDots\Boot to NixOS` (the user as principal, `-RunLevel Highest`, plus an access entry letting the unelevated user run it; see *Terminal (Admin)*) running `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$env:ProgramData\WinDots\Restart-ToNixOS.ps1"`.
 3. **Shortcut:** `Boot to NixOS.lnk` in the all-users Start Menu with target `conhost.exe --headless schtasks.exe /run /tn "\WinDots\Boot to NixOS"`, NixOS icon (`.ico` in the repo). Pin via the taskbar layout file if wanted. One click restarts immediately, like the NixOS button; add a confirmation prompt only if accidental clicks become a problem.
 4. **Only on dual-boot machines:** post-install should create the task and shortcut only when rEFInd is present, e.g. `bcdedit /enum firmware` lists an entry whose description contains "rEFInd", or make it an opt-in parameter.
 - **BitLocker + rEFInd:** with Secure Boot on, BitLocker binds to PCR 7/11 and rEFInd in the chain is fine. With Secure Boot off it uses PCR 0/2/4/11, and updating rEFInd changes PCR 4, which triggers the recovery key prompt on the next Windows boot. Since rEFInd gets updated from NixOS, where you can't suspend BitLocker, the practical options are: keep Secure Boot on, use the recovery key once after a rEFInd update, or suspend from Windows first (`Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 2`) when you know an update is coming.
@@ -428,8 +428,8 @@ Explorer freezes when a mapped drive's server is slow or down. Instead of a pers
 
 ```powershell
 param(
-    [string]$Server = "tower.local",
-    [string]$RemotePath = "\\tower.local\TaylorNAS",
+    [string]$Server = "tower.lan",
+    [string]$RemotePath = "\\tower.lan\TaylorNAS",
     [string]$DriveLetter = "T:",
     [int]$IntervalSeconds = 30,
     [int]$TimeoutMs = 1000
@@ -475,7 +475,7 @@ while ($true) {
 ```
 
 - **Non-persistent mapping on purpose:** a persistent one makes Explorer try to reconnect it at logon and on every browse, which is exactly the hang. The script recreates it each logon instead.
-- **Credentials:** none stored. The NAS account uses the same username and password as Windows, which Windows passes to the NAS by itself. If they ever differ: `cmdkey /add:tower.local /user:<nas user> /pass` (prompts for the password); `New-SmbMapping` uses it automatically.
+- **Credentials:** none stored. The NAS account uses the same username and password as Windows, which Windows passes to the NAS by itself. If they ever differ: `cmdkey /add:tower.lan /user:<nas user> /pass` (prompts for the password); `New-SmbMapping` uses it automatically.
 - **Task:** registered by post-install for the user, trigger *At log on*, principal = the user with `-LogonType Interactive -RunLevel Limited` (**not** elevated: mapped drives belong to the logon session, and a drive mapped from an elevated token doesn't show in Explorer). Settings: `-ExecutionTimeLimit (New-TimeSpan)` (no limit), `-MultipleInstances IgnoreNew`, `-RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)`, `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`. Action: `conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramData\WinDots\Mount-NasDrive.ps1"` (script fetched from the repo by post-install). A loop rather than a repeating trigger because Task Scheduler's minimum repeat interval is 1 minute.
 - **Admin windows seeing `T:`:** set HKLM `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System` `EnableLinkedConnections` = 1 (offline). Without it, drives mapped in the normal session are invisible to elevated processes (and vice versa), which is the `T:` admin/non-admin mismatch you hit before.
 - Don't pin NAS folders in Quick access/Home or the taskbar jump lists: Explorer resolves those on open and can still stall for a moment while the NAS is down before the next check removes the drive. Same reason this checks every 30 s rather than minutes.
@@ -559,7 +559,7 @@ $Results | Where-Object ExitCode -ne 0 | ForEach-Object { Write-Host "  $($_.Id)
 - Run it as the signed-in admin user, elevated (post-install already is), **not as SYSTEM**: winget is per-user and unreliable under SYSTEM.
 - winget may not be registered yet at the very first logon (App Installer finishes provisioning in the background). Wait until `Get-Command winget` succeeds and `winget source update` works before starting.
 - `--installer-type` needs a reasonably current winget (Store updates keep App Installer current). On a re-run, "already installed" also comes back as a non-zero code, so check which code it is before treating it as a failure.
-- Updates: topgrade's winget step runs `winget upgrade --all`, which keeps each app's installed scope/type. Chrome (Google Updater service) and Firefox (Mozilla Maintenance Service) also update themselves.
+- Updates: `Invoke-Topgrade.ps1` runs `winget upgrade --all` (with the agreements accepted and interactivity off; topgrade's own winget step is disabled because it passes neither and stalls at an agreement prompt), which keeps each app's installed scope/type. Chrome (Google Updater service) and Firefox (Mozilla Maintenance Service) also update themselves.
 - Bitwarden's machine-wide install will likely prompt for UAC when it updates itself; topgrade's elevated run covers it, so its own update prompts can be ignored.
 - Pins for any of these go in the taskbar layout file; they appear after the post-install reboot.
 
@@ -578,12 +578,12 @@ $Results | Where-Object ExitCode -ne 0 | ForEach-Object { Write-Host "  $($_.Id)
 - Config: run `topgrade --edit-config` once to create it, then ship the repo's copy to that path. Disable steps that don't apply:
   ```toml
   [misc]
-  disable = ["system"]   # Windows Update step: WU is removed; Host Refresh handles OS updates
+  disable = ["system", "winget"]   # Windows Update: removed. winget: the task script runs it itself
   assume_yes = true
   no_retry = true
   ```
-  Check what other steps it detects on the first manual run (winget, Microsoft Store, PowerShell modules, Scoop/WSL if present) and disable any you don't want.
-- Schedule: a task at logon plus daily, as the signed-in user with "Run with highest privileges" (winget machine-scope installers need elevation; user-scope ones need the user's context, so not SYSTEM). Run it in a visible Terminal window or log to a file, since some installers ignore silent switches.
+  Check what other steps it detects on the first manual run (Microsoft Store, PowerShell modules, Scoop/WSL if present) and disable any you don't want.
+- Schedule: a task at logon plus daily, as the signed-in user with "Run with highest privileges" (winget machine-scope installers need elevation; user-scope ones need the user's context, so not SYSTEM). It runs headless (`conhost --headless`) and logs to `ProgramData\WinDots\Logs\Topgrade`, so nothing in it may prompt.
 - WebView2 gets updated through the winget step, which covers the "Edge Update is removed" gap noted above.
 
 ### Drivers (no Windows Update, no OEM tools)
@@ -802,7 +802,7 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 ### From Microsoft 25H2/26H2 baselines, CIS, ASD and the 26H2 AI policies (Dec 2026)
 
 **Offline (`New-WinDotsISO.ps1`, SOFTWARE/SYSTEM hives):**
-- **NetBIOS name resolution off:** HKLM `SOFTWARE\Policies\Microsoft\Windows NT\DNSClient` `EnableNetbios` = 0 (policy "Configure NetBIOS settings"; 0 = disabled on all adapters). The 25H2 Microsoft baseline now disables it everywhere; it's spoofable and only matters for bare single-label names. LLMNR is already off. Reach the NAS by `tower.local` / DNS name, not bare `tower`. Verify the value mapping against the ADMX on the VM (`gpedit` > Network > DNS Client).
+- **NetBIOS name resolution off:** HKLM `SOFTWARE\Policies\Microsoft\Windows NT\DNSClient` `EnableNetbios` = 0 (policy "Configure NetBIOS settings"; 0 = disabled on all adapters). The 25H2 Microsoft baseline now disables it everywhere; it's spoofable and only matters for bare single-label names. LLMNR is already off. Reach the NAS by its DNS name `tower.lan`, not bare `tower` (nor `tower.local`, which needs mDNS). Verify the value mapping against the ADMX on the VM (`gpedit` > Network > DNS Client).
 - **WPAD off** (proxy auto-discovery, a MITM vector on untrusted Wi-Fi): HKLM `SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp` `DisableWpad` = 1 (CIS L1). Also turn off Settings > Network & internet > Proxy > "Automatically detect settings" (per-user; capture the value on the VM if you want to script it), since browsers use that setting rather than WinHTTP.
 - **Experimental agentic features off (enforce the default):** HKLM `SYSTEM\CurrentControlSet\Services\IsoEnvBroker` `Enabled` = 0. Only matters if the service still exists after the preset's AI removals.
 - **Copilot key (laptops that have one):** the Copilot app is removed, so remap the key. Policy "Set Copilot Hardware Key" (User Configuration > Windows Components > Windows Copilot, `WindowsAI/SetCopilotHardwareKey`) takes an app AUMID, e.g. `Microsoft.WindowsTerminal_8wekyb3d8bbwe!App`. Or set it in Settings > Personalization > Text input > Customize Copilot key and capture the value.

@@ -15,12 +15,12 @@
     Outputs one object per driver with pnputil's exit code.
 
 .EXAMPLE
-    .\Export-Drivers.ps1 -DriverRoot "\\tower.local\TaylorNAS\Drivers"
+    .\Export-Drivers.ps1 -DriverRoot "\\tower.lan\TaylorNAS\Drivers"
 
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-03
+    Last Updated: 2026-12-04
 
     Requires an elevated Windows PowerShell 5.1.
 #>

@@ -13,7 +13,15 @@
     every browse, which is the hang this avoids. No credentials are stored: Windows signs
     in to the NAS with your Windows username and password, so the NAS account must use
     the same ones. If they ever differ, save the NAS's in Credential Manager
-    (cmdkey /add:tower.local /user:<name> /pass) and this picks them up.
+    (cmdkey /add:tower.lan /user:<name> /pass) and this picks them up.
+
+    The NAS is reached by its name in the router's DNS (tower.lan), not tower.local:
+    .local names resolve by multicast (mDNS), which the EnableMulticast policy in
+    WinDots.reg turns off along with LLMNR.
+
+    Each change (NAS found or lost, drive mapped or removed, a mapping error) is written
+    to the console and to %LOCALAPPDATA%\WinDots\Logs\Mount-NasDrive.log; the same
+    error isn't repeated every check. The log starts over when it passes 1 MB.
 
 .EXAMPLE
     & "$env:ProgramData\WinDots\Scripts\Mount-NasDrive.ps1" -DriveLetter "T:"
@@ -21,49 +29,101 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-03
+    Last Updated: 2026-12-04
 #>
 param(
-    [string]$Server = "tower.local",
-    [string]$RemotePath = "\\tower.local\TaylorNAS",
+    [string]$Server = "tower.lan",
+    [string]$Share = "TaylorNAS",
     [string]$DriveLetter = "T:",
     [int]$IntervalSeconds = 30,
     [int]$TimeoutMs = 1000
 )
 
-function Test-SmbPort {
-    param(
-        [string]$ComputerName,
-        [int]$TimeoutMs
-    )
+$RemotePath = "\\$Server\$Share"
+$LogFile    = Join-Path $env:LOCALAPPDATA "WinDots\Logs\Mount-NasDrive.log"
+
+New-Item -Path (Split-Path -Path $LogFile) -ItemType Directory -Force | Out-Null
+
+if ((Test-Path -LiteralPath $LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) {
+    Remove-Item -LiteralPath $LogFile -Force
+}
+
+function Write-Log {
+    param([string]$Message)
+
+    $Line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $Message
+    Write-Host $Line
+    Add-Content -LiteralPath $LogFile -Value $Line
+}
+
+function Get-NasState {
+    <#
+    .SYNOPSIS
+        Returns "online", "offline" (no answer on TCP 445) or "not found" (name doesn't resolve).
+    #>
+    try {
+        $Address = [System.Net.Dns]::GetHostAddresses($Server) |
+            Where-Object AddressFamily -eq "InterNetwork"
+    }
+    catch {
+        return "not found"
+    }
+
+    if (-not $Address) {
+        return "not found"
+    }
 
     $Client = New-Object System.Net.Sockets.TcpClient
     try {
-        $Client.ConnectAsync($ComputerName, 445).Wait($TimeoutMs) -and $Client.Connected
+        if ($Client.ConnectAsync(@($Address)[0], 445).Wait($TimeoutMs) -and $Client.Connected) { "online" } else { "offline" }
     }
     catch {
-        $false
+        "offline"
     }
     finally {
         $Client.Dispose()
     }
 }
 
+Write-Log "Watching $RemotePath for $DriveLetter, every $IntervalSeconds seconds."
+
+$LastState = $null
+$LastError = $null
+
 while ($true) {
-    $Online  = Test-SmbPort -ComputerName $Server -TimeoutMs $TimeoutMs
+    $State   = Get-NasState
     $Mapping = Get-SmbMapping -LocalPath $DriveLetter -ErrorAction SilentlyContinue
 
-    if ($Online -and $Mapping -and $Mapping.Status -ne "OK") {
-        # Stale mapping left over from an outage: drop it so it's recreated cleanly
-        Remove-SmbMapping -LocalPath $DriveLetter -Force -ErrorAction SilentlyContinue
-        $Mapping = $null
+    if ($State -ne $LastState) {
+        Write-Log "NAS $Server is $State."
+        $LastState = $State
     }
 
-    if ($Online -and -not $Mapping) {
-        New-SmbMapping -LocalPath $DriveLetter -RemotePath $RemotePath -Persistent $false -ErrorAction SilentlyContinue | Out-Null
+    if ($State -eq "online") {
+        if ($Mapping -and $Mapping.Status -ne "OK") {
+            # Stale mapping left over from an outage: drop it so it's recreated cleanly
+            Remove-SmbMapping -LocalPath $DriveLetter -Force -ErrorAction SilentlyContinue
+            Write-Log "Removed the stale $DriveLetter mapping (status $($Mapping.Status))."
+            $Mapping = $null
+        }
+
+        if (-not $Mapping) {
+            try {
+                New-SmbMapping -LocalPath $DriveLetter -RemotePath $RemotePath -Persistent $false -ErrorAction Stop | Out-Null
+                Write-Log "Mapped $DriveLetter to $RemotePath."
+                $LastError = $null
+            }
+            catch {
+                if ($_.Exception.Message -ne $LastError) {
+                    Write-Log "Could not map $DriveLetter to ${RemotePath}: $($_.Exception.Message)"
+                    $LastError = $_.Exception.Message
+                }
+            }
+        }
     }
-    elseif (-not $Online -and $Mapping) {
+    elseif ($Mapping) {
         Remove-SmbMapping -LocalPath $DriveLetter -Force -ErrorAction SilentlyContinue
+        Write-Log "Removed $DriveLetter while the NAS is $State."
     }
 
     Start-Sleep -Seconds $IntervalSeconds

@@ -1,9 +1,12 @@
 # topgrade config, copied to %APPDATA%\topgrade.toml by Start-Phase2.ps1.
-# Check which steps topgrade detects on the first manual run (winget, Microsoft Store,
-# PowerShell modules, Scoop/WSL if present) and add any you don't want to "disable".
+# Check which steps topgrade detects on the first manual run (Microsoft Store, PowerShell
+# modules, Scoop/WSL if present) and add any you don't want to "disable".
+# The \WinDots\Topgrade task runs headless, so nothing may wait for input.
 
 [misc]
-# Windows Update is removed; Host Refresh handles OS updates
-disable = ["system"]
+# system: Windows Update is removed; Host Refresh handles OS updates.
+# winget: Invoke-Topgrade.ps1 runs winget itself with the agreements accepted; topgrade's
+# step passes no --accept-*-agreements and stops at the first agreement prompt.
+disable = ["system", "winget"]
 assume_yes = true
 no_retry = true

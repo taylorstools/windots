@@ -80,8 +80,7 @@ function Import-WinDotsRegFile {
     $WorkDirectory = Join-Path $env:TEMP "WinDotsReg-$([Guid]::NewGuid())"
 
     try {
-        $RegFile = Save-GitHubFile -Files "iso/WinDots.reg" -DownloadDirectory $WorkDirectory |
-            Select-Object -First 1
+        $RegFile = @(Save-GitHubFile -Files "iso/WinDots.reg" -DownloadDirectory $WorkDirectory)[0]
 
         if (-not $RegFile) {
             Write-Step "Could not download WinDots.reg; keeping the values the image has." -TextColor Yellow
@@ -135,9 +134,11 @@ function Invoke-WindowsActivation {
         Activates Windows when it isn't yet; returns $true once it is.
 
     .DESCRIPTION
-        Asks the Windows licence that has a key installed to activate. If that doesn't work and the firmware holds an OEM key other than the
-        one installed, installs that key and tries once more. A firmware key for another
-        edition (Home on a Pro install) is refused, which is reported.
+        Asks the Windows licence that has a key installed to activate. If that doesn't
+        work and the firmware holds an OEM key other than the one installed, installs
+        that key and tries once more. A firmware key for another edition (Home on a Pro
+        install) is refused, which is reported. The generic Pro key only activates on
+        a PC with a digital licence for Pro, so a VM is expected to fail here.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -203,7 +204,7 @@ function Invoke-WindowsActivation {
         }
     }
 
-    Show-Error "Windows is not activated. Check Settings > System > Activation after setup."
+    Show-Error "Windows is not activated. The generic Pro key needs a digital licence for Pro (a VM has none); enter a key in Settings > System > Activation."
     $false
 }
 
@@ -301,6 +302,77 @@ public static class WinDotsIconExport {
     [WinDotsIconExport]::Save($Path, $Destination)
 }
 
+function Set-NotepadNewSession {
+    <#
+    .SYNOPSIS
+        Sets Notepad's "When Notepad starts" to "Start new session and discard unsaved changes".
+
+    .DESCRIPTION
+        Notepad keeps its settings in its package's Settings\settings.dat, a registry hive of
+        its own: LocalState\GhostFile is 1 to continue the previous session, 0 to start a new
+        one. RegLoadAppKey opens that file for this user without loading it into the
+        registry, and needs Notepad closed. The value has Notepad's own type for a boolean
+        (0x5F5E10B): one byte, then the 8-byte FILETIME it was set at.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$Path = (Join-Path $env:LOCALAPPDATA "Packages\Microsoft.WindowsNotepad_8wekyb3d8bbwe\Settings\settings.dat")
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Notepad's settings file is missing: $Path"
+    }
+
+    if (-not ("WinDotsAppHive" -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class WinDotsAppHive {
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    static extern int RegLoadAppKey(string File, out IntPtr Key, int Access, int Options, int Reserved);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    static extern int RegCreateKeyEx(IntPtr Key, string SubKey, int Reserved, string Class, int Options,
+        int Access, IntPtr Security, out IntPtr Result, out int Disposition);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    static extern int RegSetValueEx(IntPtr Key, string Name, int Reserved, int Type, byte[] Data, int Size);
+    [DllImport("advapi32.dll")] static extern int RegCloseKey(IntPtr Key);
+
+    public static void SetValue(string File, string SubKey, string Name, int Type, byte[] Data) {
+        IntPtr Hive, Key;
+        int Disposition;
+
+        // KEY_ALL_ACCESS; the hive unloads when its last handle closes
+        int Result = RegLoadAppKey(File, out Hive, 0xF003F, 0, 0);
+        if (Result != 0) throw new Win32Exception(Result);
+
+        try {
+            Result = RegCreateKeyEx(Hive, SubKey, 0, null, 0, 0xF003F, IntPtr.Zero, out Key, out Disposition);
+            if (Result != 0) throw new Win32Exception(Result);
+
+            try {
+                Result = RegSetValueEx(Key, Name, 0, Type, Data, Data.Length);
+                if (Result != 0) throw new Win32Exception(Result);
+            }
+            finally {
+                RegCloseKey(Key);
+            }
+        }
+        finally {
+            RegCloseKey(Hive);
+        }
+    }
+}
+"@
+    }
+
+    # 0 = start a new session, then the time it was set
+    $Data = [byte[]](@([byte]0) + [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc()))
+
+    [WinDotsAppHive]::SetValue($Path, "LocalState", "GhostFile", 0x5F5E10B, $Data)
+}
+
 #endregion Functions
 
 #region Registry settings
@@ -342,8 +414,6 @@ Disable-WinDotsScheduledTask -Task @(
     "\Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
     "\Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector"
 )
-
-Remove-RegValue -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Ubpm" -Name "CriticalMaintenance_UsageDataReporting"
 
 # Experimental agentic features: enforce the default off, only if the service survived the preset
 $IsoEnvBroker = "HKLM:\SYSTEM\CurrentControlSet\Services\IsoEnvBroker"
@@ -396,6 +466,14 @@ Write-Section "Applying per-user settings..."
 Set-RegValue -Path "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell" `
     -Name "FolderType" -Value "NotSpecified" -Type String
 
+# Notepad: "When Notepad starts" > "Start new session and discard unsaved changes"
+try {
+    Set-NotepadNewSession
+}
+catch {
+    Write-Step "Could not set Notepad to start a new session: $($_.Exception.Message)" -TextColor Yellow
+}
+
 #endregion Per-user settings
 
 #region Remote access
@@ -432,8 +510,10 @@ $IconFolder = New-Folder -Path (Join-Path (Get-WinDotsRoot) "Icons")
 Write-Section "Creating Terminal (Admin)..."
 
 # Runs elevated without a UAC prompt; conhost --headless keeps a console from flashing up.
-# Phase 2 pins this shortcut, and WinDots.ahk's Win+T runs the same task.
-Register-WinDotsElevatedTask -TaskName "Terminal (Admin)" -Execute "wt.exe" `
+# Phase 2 pins this shortcut, and WinDots.ahk's Win+T runs the same task. wt.exe is
+# Terminal's app execution alias, in this user's WindowsApps folder.
+Register-WinDotsElevatedTask -TaskName "Terminal (Admin)" `
+    -Execute (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\wt.exe") `
     -Description "Windows Terminal as administrator, without a UAC prompt."
 
 $TerminalIcon    = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe,0"
@@ -477,6 +557,14 @@ else {
     Write-Step "PowerShell ISE is not in this image (check the preset keeps it)." -TextColor Yellow
 }
 
+# The preset removes the 32-bit ISE but leaves its Start menu shortcut behind
+$IseX86 = Join-Path $env:SystemRoot "SysWOW64\WindowsPowerShell\v1.0\PowerShell_ISE.exe"
+
+if (-not (Test-Path -LiteralPath $IseX86 -PathType Leaf)) {
+    Get-ChildItem -LiteralPath (Join-Path $StartMenu "Windows PowerShell") -Filter "*ISE*(x86).lnk" -File -ErrorAction SilentlyContinue |
+        Remove-Path
+}
+
 # Only on dual-boot PCs whose firmware boots rEFInd
 $Firmware = & {
     $ErrorActionPreference = "Continue"
@@ -492,8 +580,7 @@ if ($Firmware -match "rEFInd") {
         -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RestartScript`"" `
         -Description "Sets rEFInd's next boot to NixOS and restarts."
 
-    $NixIcon = Save-GitHubFile -Files "postinstall/Icons/NixOS.ico" -DownloadDirectory $IconFolder |
-        Select-Object -First 1
+    $NixIcon = @(Save-GitHubFile -Files "postinstall/Icons/NixOS.ico" -DownloadDirectory $IconFolder)[0]
 
     $NixIconLocation = if ($NixIcon) { "$NixIcon,0" } else { "$env:SystemRoot\System32\shell32.dll,27" }
 

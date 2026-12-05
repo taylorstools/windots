@@ -143,10 +143,11 @@ function Install-AutoHotkeyScript {
     param()
 
     $AhkFolder = Join-Path $env:ProgramFiles "AutoHotkey\v2"
-    $AhkExe    = @("AutoHotkey64_UIA.exe", "AutoHotkey64.exe") |
-        ForEach-Object { Join-Path $AhkFolder $_ } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-        Select-Object -First 1
+    $AhkExe    = @(
+        @("AutoHotkey64_UIA.exe", "AutoHotkey64.exe") |
+            ForEach-Object { Join-Path $AhkFolder $_ } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+    )[0]
 
     if (-not $AhkExe) {
         Write-Step "AutoHotkey v2 is not in $AhkFolder; skipping the startup script." -TextColor Yellow
@@ -156,8 +157,7 @@ function Install-AutoHotkeyScript {
     $ScriptFolder = Join-Path $env:LOCALAPPDATA "WinDots"
     Remove-Path -Path (Join-Path $ScriptFolder "WinDots.ahk")
 
-    $AhkScript = Save-GitHubFile -Files "postinstall/WinDots.ahk" -DownloadDirectory $ScriptFolder |
-        Select-Object -First 1
+    $AhkScript = @(Save-GitHubFile -Files "postinstall/WinDots.ahk" -DownloadDirectory $ScriptFolder)[0]
 
     if (-not $AhkScript) {
         Write-Step "Could not download WinDots.ahk; skipping the startup script." -TextColor Yellow
@@ -183,8 +183,7 @@ function Register-TopgradeTask {
     [CmdletBinding()]
     param()
 
-    $Config = Save-GitHubFile -Files "postinstall/topgrade.toml" -DownloadDirectory $env:TEMP |
-        Select-Object -First 1
+    $Config = @(Save-GitHubFile -Files "postinstall/topgrade.toml" -DownloadDirectory $env:TEMP)[0]
 
     if ($Config) {
         Move-Item -LiteralPath $Config -Destination (Join-Path $env:APPDATA "topgrade.toml") -Force
@@ -203,8 +202,9 @@ function Register-TopgradeTask {
         TaskName    = "Topgrade"
         TaskPath    = "\WinDots\"
         Description = "Updates every app with topgrade at sign-in and daily."
-        Action      = New-ScheduledTaskAction -Execute "powershell.exe" `
-                          -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$Script`""
+        # conhost --headless: no window. Nothing in the run may prompt, as nobody would see it
+        Action      = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot "System32\conhost.exe") `
+                          -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Script`""
         Trigger     = @($LogonTrigger, (New-ScheduledTaskTrigger -Daily -At "12:00"))
         Principal   = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Highest
         Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
@@ -327,17 +327,41 @@ function Enable-SystemDriveBitLocker {
         return
     }
 
+    # BitLocker refuses a PIN while a disc, or a VM's attached ISO, is in a drive ("detected
+    # bootable media (CD or DVD)"). Eject it, or ask for it to be removed when that doesn't work.
+    $LoadedDiscs = { @(Get-CimInstance -ClassName Win32_CDROMDrive | Where-Object MediaLoaded) }
+
+    if (& $LoadedDiscs) {
+        $Computer = (New-Object -ComObject Shell.Application).Namespace(17)
+
+        & $LoadedDiscs | ForEach-Object {
+            $Item = $Computer.ParseName($_.Drive)
+            if ($Item) { $Item.InvokeVerb("Eject") }
+        }
+
+        Start-Sleep -Seconds 5
+    }
+
+    while ($Loaded = & $LoadedDiscs) {
+        Write-Step "Remove the disc or ISO in $($Loaded.Drive -join ', '): BitLocker won't add a PIN while one is in a drive." -TextColor Yellow
+        Wait-Host "Press any key once it's out..."
+    }
+
     $Drive  = $env:SystemDrive
     $Volume = Get-BitLockerVolume -MountPoint $Drive
 
+    # BitLocker's cmdlets report failures as non-terminating errors from their own module, which
+    # the script's Stop preference doesn't reach: -ErrorAction Stop makes a failure throw, so a
+    # BitLocker that didn't turn on isn't reported as on.
     if (-not ($Volume.KeyProtector | Where-Object KeyProtectorType -eq "RecoveryPassword")) {
-        Add-BitLockerKeyProtector -MountPoint $Drive -RecoveryPasswordProtector -WarningAction SilentlyContinue | Out-Null
+        Add-BitLockerKeyProtector -MountPoint $Drive -RecoveryPasswordProtector `
+            -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
     }
 
     if ($Volume.VolumeStatus -eq "FullyDecrypted") {
         # -SkipHardwareTest starts encrypting now instead of after a test reboot
         Enable-BitLocker -MountPoint $Drive -EncryptionMethod XtsAes256 -TpmAndPinProtector -Pin $Pin `
-            -SkipHardwareTest -WarningAction SilentlyContinue | Out-Null
+            -SkipHardwareTest -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
     }
     else {
         if ($Volume.EncryptionMethod -ne "XtsAes256") {
@@ -345,11 +369,13 @@ function Enable-SystemDriveBitLocker {
         }
 
         if (-not ($Volume.KeyProtector | Where-Object KeyProtectorType -eq "TpmPin")) {
-            Add-BitLockerKeyProtector -MountPoint $Drive -TpmAndPinProtector -Pin $Pin -WarningAction SilentlyContinue | Out-Null
+            Add-BitLockerKeyProtector -MountPoint $Drive -TpmAndPinProtector -Pin $Pin `
+                -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
         }
 
         $Volume.KeyProtector | Where-Object KeyProtectorType -eq "Tpm" | ForEach-Object {
-            Remove-BitLockerKeyProtector -MountPoint $Drive -KeyProtectorId $_.KeyProtectorId -WarningAction SilentlyContinue | Out-Null
+            Remove-BitLockerKeyProtector -MountPoint $Drive -KeyProtectorId $_.KeyProtectorId `
+                -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
         }
     }
 
@@ -420,7 +446,8 @@ if (-not (Wait-Winget)) {
 # winget, machine-wide MSI first; else a machine-wide installer of any type; per-user only as
 # a last resort. winget picks the user scope when a package offers both, so always pass it.
 $Apps = @(
-    [pscustomobject]@{ Id = "Bitwarden.Bitwarden";     ExtraArgs = @("--scope", "machine") }
+    # nullsoft: winget otherwise prefers its MSIX, then refuses an MSIX for all users
+    [pscustomobject]@{ Id = "Bitwarden.Bitwarden";     ExtraArgs = @("--scope", "machine", "--installer-type", "nullsoft") }
     [pscustomobject]@{ Id = "Google.Chrome";           ExtraArgs = @("--scope", "machine") }
     [pscustomobject]@{ Id = "Mozilla.Firefox";         ExtraArgs = @("--scope", "machine") }
     [pscustomobject]@{ Id = "7zip.7zip";               ExtraArgs = @("--scope", "machine", "--installer-type", "wix") }
@@ -430,9 +457,11 @@ $Apps = @(
     [pscustomobject]@{ Id = "AutoHotkey.AutoHotkey";   ExtraArgs = @("--scope", "machine") }
     [pscustomobject]@{ Id = "OBSProject.OBSStudio";    ExtraArgs = @("--scope", "machine") }
     [pscustomobject]@{ Id = "topgrade-rs.topgrade";    ExtraArgs = @("--scope", "machine") }
-    # MSIX for every user (the per-user package is an .exe that installs the same MSIX)
-    [pscustomobject]@{ Id = "Anthropic.Claude";        ExtraArgs = @("--scope", "machine") }
-    [pscustomobject]@{ Id = "VSCodium.VSCodium";       ExtraArgs = @("--scope", "machine") }
+    # Per-user: its only all-users installer is an MSIX, which winget can't install for all
+    # users ("Device wide install for msix type is not supported in packaged context")
+    [pscustomobject]@{ Id = "Anthropic.Claude";        ExtraArgs = @("--scope", "user") }
+    # !runcode: its installer opens VSCodium when it finishes, even silent
+    [pscustomobject]@{ Id = "VSCodium.VSCodium";       ExtraArgs = @("--scope", "machine", "--custom", "/MERGETASKS=!runcode") }
     [pscustomobject]@{ Id = "Obsidian.Obsidian";       ExtraArgs = @("--scope", "machine") }
 )
 
@@ -503,6 +532,7 @@ Write-Heading "WinDots Complete" -TextColor Green -BorderColor Green
 if ($Failed) {
     Write-Section "These apps failed to install; run winget again for them:" -TextColor Yellow
     $Failed | ForEach-Object { Write-Step "- $($_.Id) (exit code $($_.ExitCode))" -TextColor Yellow }
+    Write-Step "winget's logs: $env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir" -TextColor Yellow
 }
 
 if ($RecoveryProtectors) {
