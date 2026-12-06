@@ -68,8 +68,7 @@ for %%n in (Administrator Guest DefaultAccount WDAGUtilityAccount) do (
 
 :AskPassword
 echo(
-echo ===== The password is also the BitLocker startup PIN, typed before Windows starts
-echo ===== with a US keyboard layout: 4-20 characters, plain ASCII. It is shown as you type.
+echo === The password you set is also the BitLocker startup PIN! ===
 set "WinPassword="
 set "WinPassword2="
 set /p "WinPassword=Windows password: "
