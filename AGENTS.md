@@ -60,9 +60,10 @@ WinPE boots
      Enable-AutoLogon -LogonCount 3 (blank password), reboot
   -> same task -> ProgramData\WinDots\Start-Phase2.ps1                           Phase 2
      winget apps, AutoHotkey script, topgrade task, NVCleanstall; then at the very end:
-     BitLocker TPM+PIN (PIN = password) and the recovery key on screen only, the account
-     password (the NAS signs in with it too), permanent Enable-AutoLogon with the password,
-     Unregister-WinDotsPhase, delete the stored password and phase scripts, reboot
+     BitLocker TPM+PIN (PIN = password), encrypting at once, and the recovery key on screen
+     only (Enter to go on), the account password (the NAS signs in with it too), permanent
+     Enable-AutoLogon with the password, Unregister-WinDotsPhase, delete the stored password
+     and phase scripts, wait for encryption to finish, reboot by itself
 ```
 
 - One logon task points at whichever phase runs next; a phase that fails leaves it in

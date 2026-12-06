@@ -271,6 +271,7 @@ else {
 - **Wanted end state:** XTS-AES 256, full drive (no `-UsedSpaceOnly`), protectors = `RecoveryPassword` + `TpmPin` only. Verify with `Get-BitLockerVolume -MountPoint $env:SystemDrive | Select-Object -Property EncryptionMethod, VolumeStatus, KeyProtector`.
 - Full-drive encryption only makes the *initial* encryption slower (it writes over all free space once); after that it performs the same as used-space-only.
 - `-SkipHardwareTest` starts encryption right away instead of waiting for a test reboot. Drop it on first runs on new hardware if you'd rather have the PIN prompt verified before encryption starts.
+- **Done in Phase 2:** the recovery key stays on screen (Enter to go on, no `Clear-Host`), then Phase 2 finishes everything else and waits for encryption to complete (one status line with the percentage) and restarts by itself, with no key press. Full-drive encryption of a large SSD can take a while; the PC shows its progress the whole time.
 - The PIN is entered pre-boot with a US layout and no IME. With `UseEnhancedPin` letters work, but stick to characters that are in the same place on every keyboard.
 - **Recovery key backup.** Options, pick one or more:
   - **File on the NAS (simplest):** write the recovery password to a share path passed in as a parameter (not hard-coded), e.g. `<share>\BitLocker\$env:COMPUTERNAME.txt`, with the protector ID and the 48-digit password. Lock down that share folder.
@@ -319,12 +320,12 @@ A scheduled task with "Run with highest privileges" starts elevated without a pr
 
    Register-ScheduledTask -TaskName "Terminal (Admin)" -TaskPath "\WinDots\" -Action $Action -Principal $Principal -Settings $Settings -Force | Out-Null
    ```
-   - The shortcut runs the task from the user's unelevated token. A task registered from an elevated session gets an access list for Administrators (deny-only in that token), and its principal only gets read (`FR`), so `schtasks /run` says "Access is denied" and the shortcut does nothing (seen on the VM install). `Register-WinDotsElevatedTask` adds `(A;;GRGX;;;<user SID>)` with the Task Scheduler COM API's `SetSecurityDescriptor`.
+   - The shortcut runs the task from the user's unelevated token. A task registered from an elevated session gets an access list for Administrators (deny-only in that token), and its principal only gets read (`FR`), so starting it unelevated (`schtasks /run` or the COM API) gets "Access is denied" and the shortcut does nothing (seen on the VM install). `Register-WinDotsElevatedTask` adds `(A;;GRGX;;;<user SID>)` with the Task Scheduler COM API's `SetSecurityDescriptor`.
    - `-ExecutionTimeLimit (New-TimeSpan)` (zero) = no 72-hour kill; `Parallel` allows more than one admin window.
    - `wt.exe` is an app execution alias in the user's `WindowsApps` folder (on PATH); `Start-Phase1.ps1` gives the task its full path, `$env:LOCALAPPDATA\Microsoft\WindowsApps\wt.exe`.
 2. **Shortcut:** `%ProgramData%\Microsoft\Windows\Start Menu\Programs\Terminal (Admin).lnk`
-   - Target: `C:\Windows\System32\conhost.exe --headless C:\Windows\System32\schtasks.exe /run /tn "\WinDots\Terminal (Admin)"`
-   - `conhost --headless` stops a console window flashing up (with Terminal as the default terminal, a bare `schtasks.exe` shortcut would briefly open a Terminal tab). Fallback if that misbehaves: target `schtasks.exe` directly with the shortcut set to run minimized.
+   - Target: `C:\ProgramData\WinDots\Scripts\WinDotsLauncher.exe /task "\WinDots\Terminal (Admin)"`
+   - `WinDotsLauncher.exe` is a small windowless program (`postinstall/Scripts/WinDotsLauncher.cs`, compiled by Phase 1 with `Add-Type`) that starts the task through the Task Scheduler COM API, so no console window flashes up. It replaced `conhost.exe --headless schtasks.exe /run ...`: after a restart, a headless conhost started from Explorer ran nothing until a console had been opened once, so the shortcuts only worked after that (seen on the VM and the laptop; Win+T, which runs `schtasks` straight from AutoHotkey, always worked).
    - Icon: alias files don't carry icons reliably, so ship an `.ico` in the repo (or point at a Terminal icon in a stable path).
    - This file can be created offline in `New-WinDotsISO.ps1` (it's just a file in the image) or in post-install with `WScript.Shell` `CreateShortcut`.
 3. **Pin it:** via the taskbar layout file, see *Taskbar pins* below. The `.lnk` can be created offline or in post-install; either way the pin appears after a reboot. If created offline, clicking it does nothing until post-install registers the task.
@@ -391,7 +392,7 @@ How it works: rEFInd remembers the last chosen entry in the EFI variable `Previo
    - **Verify the byte layout against the NixOS side before trusting it.** On NixOS, `hexdump -C /sys/firmware/efi/efivars/PreviousBoot-36d08fa7-cf0b-42f5-8f14-68df73ed3740` after booting Windows: the first 4 bytes (`07 00 00 00`) are the efivarfs attribute header, not data; the rest (UTF-16LE name, `20 00`, `00 00`) is what `$Data` must match. Also compare with how your existing NixOS Python script writes it.
    - **`use_nvram`:** if rEFInd is set to `use_nvram false`, it keeps `PreviousBoot` in a file under its own folder on the ESP instead of NVRAM, and this method won't work. The NixOS script working via efivars means NVRAM is in use; keep it that way (or switch this script to writing the file on the ESP via `mountvol`).
 2. **No UAC prompt:** same pattern as *Terminal (Admin)*: a scheduled task `\WinDots\Boot to NixOS` (the user as principal, `-RunLevel Highest`, plus an access entry letting the unelevated user run it; see *Terminal (Admin)*) running `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$env:ProgramData\WinDots\Restart-ToNixOS.ps1"`.
-3. **Shortcut:** `Boot to NixOS.lnk` in the all-users Start Menu with target `conhost.exe --headless schtasks.exe /run /tn "\WinDots\Boot to NixOS"`, NixOS icon (`.ico` in the repo). Pin via the taskbar layout file if wanted. One click restarts immediately, like the NixOS button; add a confirmation prompt only if accidental clicks become a problem.
+3. **Shortcut:** `Boot to NixOS.lnk` in the all-users Start Menu with target `WinDotsLauncher.exe /task "\WinDots\Boot to NixOS"`, NixOS icon (`.ico` in the repo). Pin via the taskbar layout file if wanted. One click restarts immediately, like the NixOS button; add a confirmation prompt only if accidental clicks become a problem.
 4. **Only on dual-boot machines:** post-install should create the task and shortcut only when rEFInd is present, e.g. `bcdedit /enum firmware` lists an entry whose description contains "rEFInd", or make it an opt-in parameter.
 - **BitLocker + rEFInd:** with Secure Boot on, BitLocker binds to PCR 7/11 and rEFInd in the chain is fine. With Secure Boot off it uses PCR 0/2/4/11, and updating rEFInd changes PCR 4, which triggers the recovery key prompt on the next Windows boot. Since rEFInd gets updated from NixOS, where you can't suspend BitLocker, the practical options are: keep Secure Boot on, use the recovery key once after a rEFInd update, or suspend from Windows first (`Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 2`) when you know an update is coming.
 
@@ -403,6 +404,12 @@ Skip the clock/picture screen that needs a key press or click before the PIN/pas
 2. **If the policy is ignored on Pro:** the preset already lists `microsoft.lockapp` (Windows Default Lock Screen) for removal, which should give the same result. The current VM still shows the lock screen, so check whether it was actually removed: `Test-Path "$env:SystemRoot\SystemApps\Microsoft.LockApp_cw5n1h2txyewy"` and `Get-AppxPackage -AllUsers -Name Microsoft.LockApp`. If it's still there, a compatibility lock is keeping it (check which one greys it out in NTLite's Components page), or the VM was built from an older preset.
 - Doesn't affect Windows Hello (face/PIN prompt still appears) or the "require sign-in after sleep" setting.
 
+### Inactivity: lock and screen off
+
+- **Lock after 7 minutes without input:** HKLM `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System` `InactivityTimeoutSecs` = 420 ("Interactive logon: Machine inactivity limit"), in `WinDots.reg`. Takes effect after a restart.
+- **Screen**, set by `Start-Phase1.ps1` with `powercfg` on the active plan, plugged in and on battery: off after 7 minutes (`VIDEOIDLE` = 420), dimmed 15 seconds before that (`VIDEODIM` = 405), and off after 2 minutes on the lock or sign-in screen (`VIDEOCONLOCK` = 120). `VIDEODIM` and `VIDEOCONLOCK` are hidden settings (`powercfg /qh` shows them). Dimming only shows on screens whose brightness Windows controls (laptop panels, not most desktop monitors). The lock itself doesn't dim; the dim before the screen turns off is the warning.
+- Verify on the VM and laptop: the lock at 7 minutes (the preset removes the screen savers, which this policy has used to lock), that a full-screen video longer than 7 minutes is neither locked nor blanked, and the 2-minute screen-off on the lock screen.
+
 ### Context menu (classic menu + custom entries)
 
 **Classic (Windows 10-style) context menu:** already set by the preset (NTLite tweak writing the empty `InprocServer32` value for CLSID `{86ca1aa0-...}`), so nothing to add. The custom entries below are classic `shell` verbs, so they show directly in it. If a future build ever brings back the Windows 11 menu, the fix is HKCU `Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32` with an empty `(Default)` value, set post-install (it lives in `UsrClass.dat`).
@@ -411,12 +418,12 @@ Custom entries (machine-wide, so they can go in the offline SOFTWARE hive as `Cl
 
 | Where | Entry | Key | Command |
 |---|---|---|---|
-| Folder background (empty space) | Open in Terminal (Admin) | `Directory\Background\shell\WinDotsTerminalAdmin` (`MUIVerb`, `HasLUAShield` = ""), written by `Start-Phase1.ps1` | `conhost.exe --headless powershell.exe ... -File "<ProgramData>\WinDots\Scripts\Open-TerminalAdmin.ps1" -Path "%V\."` |
+| Folder background (empty space) | Open in Terminal (Admin) | `Directory\Background\shell\WinDotsTerminalAdmin` (`MUIVerb`, `HasLUAShield` = ""), written by `Start-Phase1.ps1` | `"<ProgramData>\WinDots\Scripts\WinDotsLauncher.exe" /task "\WinDots\Terminal (Admin) Here" "%V\."` |
 | `.ps1` files | Run as administrator | `SystemFileAssociations\.ps1\shell\runas` (`MUIVerb` = "Run as administrator") | `powershell.exe -NoProfile -NoExit -ExecutionPolicy Bypass -File "%1"` |
 | `.ps1` files | Open in PowerShell ISE as administrator | `SystemFileAssociations\.ps1\shell\WinDotsIseAdmin` (`HasLUAShield` = "") | `powershell.exe -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath powershell_ise.exe -ArgumentList '\"%1\"' -Verb RunAs"` |
 | Any file or folder | Copy as path (always, not only with Shift) | `AllFilesystemObjects\shell\windows.copyaspath` | built-in verb, see below |
 
-- **Terminal (Admin):** no UAC prompt. `schtasks /run` can't pass a folder to a task, but the Task Scheduler COM API's `Run()` can, as the action's `$(Arg0)`: `Open-TerminalAdmin.ps1` starts the *Terminal (Admin) Here* task (highest privileges; this user may run it) with the folder, and the task runs the script again with `-Elevated`, which starts `wt.exe -d .` with the folder as its working directory (on wt's command line, a `;` in a folder name would start a new command). Not in `WinDots.reg`: it needs the script's full path and the task, both from Phase 1. `%V` is the folder; the trailing `\.` keeps drive roots like `C:\` from escaping the closing quote. Also add it under `Directory\shell` if you want it when right-clicking a folder itself.
+- **Terminal (Admin):** no UAC prompt. `schtasks /run` can't pass a folder to a task, but the Task Scheduler COM API's `Run()` can, as the action's `$(Arg0)`: `WinDotsLauncher.exe /task` starts the *Terminal (Admin) Here* task (highest privileges; this user may run it) with the folder, and the task runs `WinDotsLauncher.exe /terminal` elevated, which starts `wt.exe -d .` with the folder as its working directory (on wt's command line, a `;` in a folder name would start a new command). Not in `WinDots.reg`: it needs the launcher and the task, both from Phase 1. `%V` is the folder; the trailing `\.` keeps drive roots like `C:\` from escaping the closing quote. Also add it under `Directory\shell` if you want it when right-clicking a folder itself.
 - **Run as administrator (`.ps1`):** a verb key named `runas` is special: Explorer elevates it automatically and shows the shield, no wrapper needed. `SystemFileAssociations\.ps1` applies whatever app is the default for `.ps1`. `-NoExit` keeps the window open to read output/errors. Elevated scripts start in `System32`, so scripts must use `$PSScriptRoot` for relative paths. Swap `powershell.exe` for `pwsh.exe` if you want PowerShell 7.
 - **ISE as administrator:** the preset now keeps the 64-bit ISE (`Microsoft.Windows.PowerShell.ISE` no longer disabled); only the 32-bit ISE (`powershellise32`) is removed. Re-import the preset before the next build. If a GUI-saved copy of the preset is used, check the ISE capability is still ticked on the Features page.
 - **Copy as path:** Windows 11's own verb, normally Shift+right-click only (or Ctrl+Shift+C). Making it always visible: create `AllFilesystemObjects\shell\windows.copyaspath` with `CanonicalName` = `{707C7BC6-685A-4A4D-A275-3966A5A3EFAA}`, `CommandStateHandler` = `{3B1599F9-E00A-4BBF-AD3E-B3F99FA87779}`, `CommandStateSync` = "", `Description` = `@shell32.dll,-30406`, `Icon` = `imageres.dll,-5302`, `InvokeCommandOnSelection` = 1 (DWORD), `MUIVerb` = `@shell32.dll,-30329`, `VerbHandler` = `{f3d06e7c-1e45-4a26-847e-f9fcdee59be0}`, `VerbName` = `copyaspath`. Covers files and folders (including empty ones). For the folder *background* (copy the current folder's path) add a plain command verb under `Directory\Background\shell`: `powershell.exe -NoProfile -WindowStyle Hidden -Command "Set-Clipboard -Value '%V'"` (breaks on paths containing `'`; acceptable or handle with an env var).
@@ -659,27 +666,17 @@ if ($Answer -eq "Y") {
 
 ### Remove WinRE and the Recovery partition (post-install)
 
-Not wanted at all. The preset already removes WinRE (`winre`) and Reset this PC (`systemreset`), but Setup can still create a Recovery partition (~1 GB) when it partitions an empty disk, and `C:\Recovery` may hold leftovers. Clean up in post-install, **before BitLocker is enabled**:
+Done in `Start-Phase1.ps1` (*Storage and power*), before Phase 2 turns on BitLocker. Setup on 24H2 and later adds a Recovery partition (~1 GB) after C:\ by itself, even with WinRE (`winre`) and Reset this PC (`systemreset`) removed by the preset and no partition asked for. Phase 1:
 
-1. `reagentc /info`, then `reagentc /disable` if it reports Enabled (moves any `Winre.wim` back to `C:\Windows\System32\Recovery`). Check `$LASTEXITCODE`.
-2. Delete `Winre.wim` from `C:\Windows\System32\Recovery` and the whole `C:\Recovery` folder. It's hidden/system with restricted ACLs, so `takeown /f C:\Recovery /r /d y` and `icacls C:\Recovery /grant Administrators:F /t` first.
-3. Remove the Recovery partition and give the space to C::
-   ```powershell
-   $RecoveryType = "{de94bba4-06d1-4d40-a16a-bfd50179d6ac}"
-   $SystemPartition = Get-Partition -DriveLetter $env:SystemDrive.TrimEnd(":")
-
-   Get-Partition -DiskNumber $SystemPartition.DiskNumber |
-       Where-Object GptType -eq $RecoveryType |
-       Remove-Partition -Confirm:$false
-
-   $MaxSize = (Get-PartitionSupportedSize -DriveLetter $SystemPartition.DriveLetter).SizeMax
-   Resize-Partition -DriveLetter $SystemPartition.DriveLetter -Size $MaxSize
-   ```
-   - Only reclaims the space if the Recovery partition sits right after C: (Setup's default layout on an empty disk). If it's before C:, the partition is still removed but the space stays unallocated.
-   - Only touches the disk Windows is on, so a second disk or a NixOS install on another disk is left alone. On a dual-boot disk, check the layout first: it removes every Recovery-type partition on that disk.
-4. Alternative that avoids the partition entirely: a `DiskConfiguration` block in `autounattend.xml` with just EFI, MSR and Windows partitions. Not used today because Setup is left to prompt for the install partition (dual boot), so post-install cleanup is the safer route.
-
+1. `reagentc /disable` when `ReAgentc.exe` exists (errors ignored: WinRE is normally already gone).
+2. Takes over and deletes `C:\Recovery` (`takeown` + `icacls`), and deletes `System32\Recovery\Winre.wim` if there is one.
+3. Removes every Recovery partition on Windows' own disk (GPT type `{de94bba4-06d1-4d40-a16a-bfd50179d6ac}`, or MBR type `0x27`) and grows C:\ into the space with `Resize-Partition` to `Get-PartitionSupportedSize`'s `SizeMax`.
+   - Only reclaims the space if the Recovery partition sat right after C:\ (Setup's layout). If it was before C:\, it's still removed and the space stays unallocated (a yellow line says so).
+   - Other disks, and a NixOS install, are left alone. On a dual-boot disk shared with another Windows, that Windows loses its Recovery partition too.
+   - Any failure is a yellow line, not a failed phase.
+- Verify on the VM: `Get-Partition` shows no Recovery partition and C:\ ends at the end of the disk; `reagentc /info` says Disabled.
 - Nothing else depends on it here: BitLocker's recovery key screen comes from the boot manager, not WinRE, and Reset this PC / Startup Repair are already gone. Keep a WinDots USB around as the recovery path instead.
+- Alternative that avoids the partition entirely: a `DiskConfiguration` block in `autounattend.xml` with just EFI, MSR and Windows partitions. Not used, because Setup is left to prompt for the install partition (dual boot).
 
 ### NVIDIA driver via NVCleanstall (post-install)
 
@@ -830,7 +827,7 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 - Gaming "FPS" registry values (`NetworkThrottlingIndex`, `MouseDataQueueSize`, fullscreen-optimization registry edits, Nagle/`TcpAckFrequency`/`TcpNoDelay`): placebo or obsolete on current Windows 11.
 - Registry cleaners and "RAM cleaner" tools: no benefit, can break things or make memory use worse.
 - Turning off CPU security mitigations (Spectre/Meltdown) for speed: trades security for small gains.
-- Unticking "Allow files on this drive to have contents indexed" on C:: only affects the Windows Search indexer, which the preset removes, so it changes nothing.
+- Unticking "Allow files on this drive to have contents indexed" on C:\: only affects the Windows Search indexer, which the preset removes, so it changes nothing.
 - Compact OS (`<Compact>` in autounattend or `compact /CompactOS:always`): saves a few GB on a trimmed image, but files replaced by updates/Host Refresh are written back uncompressed, so it needs re-running after every update round. Not worth it on these drive sizes.
 - `MenuShowDelay`, `HungAppTimeout` / `WaitToKillAppTimeout` / `AutoEndTasks`: menu delay is moot with animations off; the shutdown timeouts risk losing unsaved work for a second or two saved.
 

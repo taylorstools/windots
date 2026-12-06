@@ -164,6 +164,9 @@ Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System]
 "EnableLinkedConnections"=dword:00000001
 "VerboseStatus"=dword:00000001
+; Locks after 7 minutes without input ("Interactive logon: Machine inactivity limit").
+; Start-Phase1.ps1 sets the screen to dim and turn off at the same time.
+"InactivityTimeoutSecs"=dword:000001a4
 
 ; Lets autologon work: "only allow Windows Hello sign-in for Microsoft accounts" off
 [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device]

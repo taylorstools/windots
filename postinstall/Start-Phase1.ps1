@@ -14,12 +14,15 @@
     what needs the running OS or the signed-in user's real profile:
 
     - Windows activation (falling back to the firmware's key),
+    - the recovery partition Setup adds (and any WinRE leftovers), with C:\ taking its space,
     - services, scheduled tasks and power settings (telemetry tasks off, reserved storage
-      and hibernation off, no network in Modern Standby on battery),
+      and hibernation off, no network in Modern Standby on battery, the screen dimming at
+      6:45 and turning off at 7 minutes, and after 2 minutes on the lock screen),
     - per-user values that live in UsrClass.dat (no automatic folder type discovery),
     - PowerShell remoting, with RDP and WinRM firewall rules scoped to the local subnet,
     - the Terminal (Admin) and PowerShell ISE (Admin) tasks and shortcuts, Boot to NixOS
-      on rEFInd dual-boot PCs, and the NAS auto-mount logon task,
+      on rEFInd dual-boot PCs (all started through WinDotsLauncher.exe, built here), and
+      the NAS auto-mount logon task,
     - the wallpapers repo (wallpapers and account picture), the account picture, a daily
       task that keeps both current, the desktop slideshow (set at the next sign-in) and a
       logon task that keeps the lock screen picture the same as the wallpaper.
@@ -34,7 +37,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-05
+    Last Updated: 2026-12-06
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -429,6 +432,67 @@ if (Test-Path -Path $IsoEnvBroker) {
 
 #region Storage and power
 
+Write-Section "Removing the recovery partition..."
+
+# Setup adds a recovery partition after C:\ by itself, even with WinRE removed from the
+# image. Nothing here uses it: BitLocker's recovery screen comes from the boot manager, and
+# Reset this PC and Startup Repair are gone. Done before Phase 2 encrypts C:\, so C:\ can
+# take the space. Only Windows' own disk is touched.
+try {
+    $ReAgentC = Join-Path $env:SystemRoot "System32\ReAgentc.exe"
+
+    if (Test-Path -LiteralPath $ReAgentC -PathType Leaf) {
+        # Fails harmlessly when WinRE is already off or missing
+        & {
+            $ErrorActionPreference = "Continue"
+            & $ReAgentC /disable 2>&1 | Out-Null
+        }
+    }
+
+    $RecoveryFolder = Join-Path $env:SystemDrive "Recovery"
+
+    if (Test-Path -LiteralPath $RecoveryFolder) {
+        # Hidden and limited to SYSTEM, so take it over first
+        & {
+            $ErrorActionPreference = "Continue"
+            & takeown.exe /f $RecoveryFolder /r /d y 2>&1 | Out-Null
+            & icacls.exe $RecoveryFolder /grant "*S-1-5-32-544:F" /t /c /q 2>&1 | Out-Null
+        }
+
+        Remove-Path -Path $RecoveryFolder
+    }
+
+    Remove-Path -Path (Join-Path $env:SystemRoot "System32\Recovery\Winre.wim")
+
+    $SystemPartition    = Get-Partition -DriveLetter $env:SystemDrive.TrimEnd(":")
+    $RecoveryPartitions = @(Get-Partition -DiskNumber $SystemPartition.DiskNumber |
+        Where-Object { $_.GptType -eq "{de94bba4-06d1-4d40-a16a-bfd50179d6ac}" -or $_.MbrType -eq 0x27 })
+
+    if ($RecoveryPartitions) {
+        $RecoveryPartitions | ForEach-Object {
+            Write-Step "Removing partition $($_.PartitionNumber) ($([math]::Round($_.Size / 1MB)) MB)."
+            $_ | Remove-Partition -Confirm:$false
+        }
+
+        # Only grows C:\ when the recovery partition was right after it (Setup's layout)
+        $SizeMax = ($SystemPartition | Get-PartitionSupportedSize).SizeMax
+
+        if ($SizeMax -gt $SystemPartition.Size) {
+            $SystemPartition | Resize-Partition -Size $SizeMax
+            Write-Step "$env:SystemDrive\ grown by $([math]::Round(($SizeMax - $SystemPartition.Size) / 1MB)) MB." -TextColor Green
+        }
+        else {
+            Write-Step "The freed space isn't next to $env:SystemDrive\, so it stays unallocated." -TextColor Yellow
+        }
+    }
+    else {
+        Write-Step "No recovery partition on the same disk as $env:SystemDrive\."
+    }
+}
+catch {
+    Write-Step "Could not remove the recovery partition: $($_.Exception.Message)" -TextColor Yellow
+}
+
 Write-Section "Turning off reserved storage and hibernation..."
 
 # Fallback for the offline ShippedWithReserves value; fails harmlessly while updates are pending
@@ -457,6 +521,27 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -eq 0) {
     & powercfg.exe /setactive SCHEME_CURRENT
 }
+
+Write-Section "Setting the screen timeouts..."
+
+# With WinDots.reg's InactivityTimeoutSecs, which locks after 7 minutes without input: the
+# screen dims 15 seconds before it turns off at 7 minutes, and on the lock or sign-in screen
+# it turns off after 2 minutes. Plugged in and on battery alike. Dimming only shows on
+# screens whose brightness Windows controls, such as laptop panels. VIDEODIM and
+# VIDEOCONLOCK are hidden settings: powercfg sets them, Settings doesn't show them.
+$ScreenTimeouts = [ordered]@{ VIDEOIDLE = 420; VIDEODIM = 405; VIDEOCONLOCK = 120 }
+
+foreach ($Setting in $ScreenTimeouts.Keys) {
+    foreach ($Switch in "/setacvalueindex", "/setdcvalueindex") {
+        & powercfg.exe $Switch SCHEME_CURRENT SUB_VIDEO $Setting $ScreenTimeouts[$Setting]
+
+        if ($LASTEXITCODE -ne 0) {
+            Write-Step "powercfg $Switch $Setting exited with $LASTEXITCODE." -TextColor Yellow
+        }
+    }
+}
+
+& powercfg.exe /setactive SCHEME_CURRENT
 
 #endregion Storage and power
 
@@ -507,14 +592,25 @@ else {
 
 $StartMenu  = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"
 $Conhost    = Join-Path $env:SystemRoot "System32\conhost.exe"
-$Schtasks   = Join-Path $env:SystemRoot "System32\schtasks.exe"
 $IconFolder = New-Folder -Path (Join-Path (Get-WinDotsRoot) "Icons")
+
+Write-Section "Building the WinDots launcher..."
+
+# The shortcuts and the folder menu below start their elevated tasks through this small
+# windowless program, not conhost --headless schtasks.exe: after a restart, a headless
+# conhost started from Explorer ran nothing until a console had been opened once.
+$LauncherSource = Save-WinDotsTaskScript -Name "WinDotsLauncher.cs"
+$Launcher       = Join-Path (Split-Path -Path $LauncherSource) "WinDotsLauncher.exe"
+
+Remove-Path -Path $Launcher
+Add-Type -Path $LauncherSource -OutputAssembly $Launcher -OutputType WindowsApplication `
+    -ReferencedAssemblies System.Windows.Forms
 
 Write-Section "Creating Terminal (Admin)..."
 
-# Runs elevated without a UAC prompt; conhost --headless keeps a console from flashing up.
-# Phase 2 pins this shortcut, and WinDots.ahk's Win+T runs the same task. wt.exe is
-# Terminal's app execution alias, in this user's WindowsApps folder.
+# Runs elevated without a UAC prompt. Phase 2 pins this shortcut, and WinDots.ahk's Win+T
+# runs the same task. wt.exe is Terminal's app execution alias, in this user's WindowsApps
+# folder.
 Register-WinDotsElevatedTask -TaskName "Terminal (Admin)" `
     -Execute (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\wt.exe") `
     -Description "Windows Terminal as administrator, without a UAC prompt."
@@ -537,21 +633,20 @@ if ($TerminalPackage) {
 }
 
 New-Shortcut -Path (Join-Path $StartMenu "Terminal (Admin).lnk") `
-    -TargetPath $Conhost `
-    -Arguments "--headless $Schtasks /run /tn `"\WinDots\Terminal (Admin)`"" `
+    -TargetPath $Launcher `
+    -Arguments "/task `"\WinDots\Terminal (Admin)`"" `
     -IconLocation $TerminalIcon `
     -Description "Windows Terminal as administrator"
 
 Write-Section "Adding Open in Terminal (Admin) to the folder background menu..."
 
-# Here rather than in WinDots.reg: it needs the script's full path and the task below. The
-# menu entry runs the script unelevated, which starts the task with the folder as $(Arg0).
-$TerminalHereScript = Save-WinDotsTaskScript -Name "Open-TerminalAdmin.ps1"
-
+# Here rather than in WinDots.reg: it needs the launcher's path and the task below. The
+# menu entry starts the task unelevated with the folder as $(Arg0); the task runs the
+# launcher again, elevated, to open Terminal there.
 Register-WinDotsElevatedTask -TaskName "Terminal (Admin) Here" `
-    -Execute $Conhost `
-    -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$TerminalHereScript`" -Elevated -Path `"`$(Arg0)`"" `
-    -Description "Windows Terminal as administrator in a folder, without a UAC prompt. Started by Open-TerminalAdmin.ps1."
+    -Execute $Launcher `
+    -Argument "/terminal `"`$(Arg0)`"" `
+    -Description "Windows Terminal as administrator in a folder, without a UAC prompt. Started by the folder menu's Open in Terminal (Admin)."
 
 $TerminalHereKey = "HKLM:\SOFTWARE\Classes\Directory\Background\shell\WinDotsTerminalAdmin"
 
@@ -560,7 +655,7 @@ Set-RegValue -Path $TerminalHereKey -Name "HasLUAShield" -Value "" -Type String
 
 # %V\. keeps a drive root from ending in a backslash, which would escape the closing quote
 Set-RegValue -Path "$TerminalHereKey\command" -Name "(default)" -Type String `
-    -Value "`"$Conhost`" --headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$TerminalHereScript`" -Path `"%V\.`""
+    -Value "`"$Launcher`" /task `"\WinDots\Terminal (Admin) Here`" `"%V\.`""
 
 Write-Section "Creating PowerShell ISE (Admin)..."
 
@@ -571,8 +666,8 @@ if (Test-Path -LiteralPath $Ise -PathType Leaf) {
         -Description "Windows PowerShell ISE as administrator, without a UAC prompt."
 
     New-Shortcut -Path (Join-Path $StartMenu "PowerShell ISE (Admin).lnk") `
-        -TargetPath $Conhost `
-        -Arguments "--headless $Schtasks /run /tn `"\WinDots\PowerShell ISE (Admin)`"" `
+        -TargetPath $Launcher `
+        -Arguments "/task `"\WinDots\PowerShell ISE (Admin)`"" `
         -IconLocation "$Ise,0" `
         -Description "Windows PowerShell ISE as administrator"
 }
@@ -606,8 +701,8 @@ if ($Firmware -match "rEFInd") {
     $NixIconLocation = if ($NixIcon) { "$NixIcon,0" } else { "$env:SystemRoot\System32\shell32.dll,27" }
 
     New-Shortcut -Path (Join-Path $StartMenu "Boot to NixOS.lnk") `
-        -TargetPath $Conhost `
-        -Arguments "--headless $Schtasks /run /tn `"\WinDots\Boot to NixOS`"" `
+        -TargetPath $Launcher `
+        -Arguments "/task `"\WinDots\Boot to NixOS`"" `
         -IconLocation $NixIconLocation `
         -Description "Restart into NixOS"
 }

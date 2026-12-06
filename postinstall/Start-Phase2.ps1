@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
     Phase 2, the last phase. Installs software, then sets the account password, turns on
-    BitLocker with the same value as its PIN and permanent auto sign-in, and reboots.
+    BitLocker with the same value as its PIN and permanent auto sign-in, waits for the
+    drive to finish encrypting and reboots by itself.
 
 .DESCRIPTION
     Downloaded to ProgramData\WinDots by Register-WinDotsPhase at the end of Phase 1 and
@@ -17,10 +18,13 @@
     Then, at the very end, with the password typed in WinPE (or asked for here when none
     was staged):
     - BitLocker on the system drive: XTS-AES 256, full drive, TPM+PIN with the password as
-      the PIN, plus a recovery password, which is shown on screen once,
+      the PIN, plus a recovery password, which is shown on screen once and stays there.
+      Encryption starts at once (no hardware test reboot),
     - the account password (also what the NAS drive signs in with),
     - permanent auto sign-in with the password (BitLocker's PIN is the real gate),
-    - the post-install task, the stored password and the phase scripts are removed.
+    - the post-install task, the stored password and the phase scripts are removed,
+    - once the drive is fully encrypted (or straight away without BitLocker), it reboots
+      with no key press.
 
 .EXAMPLE
     Run automatically by the WinDots Post-Install logon task. To run it again by hand from
@@ -31,7 +35,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-05
+    Last Updated: 2026-12-06
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -398,7 +402,7 @@ function Enable-SystemDriveBitLocker {
     }
     else {
         if ($Volume.EncryptionMethod -ne "XtsAes256") {
-            Write-Step "$Drive is already encrypted with $($Volume.EncryptionMethod), not XtsAes256. Decrypt it and run Phase 2 again to change that." -TextColor Yellow
+            Write-Step "$Drive\ is already encrypted with $($Volume.EncryptionMethod), not XtsAes256. Decrypt it and run Phase 2 again to change that." -TextColor Yellow
         }
 
         if (-not ($Volume.KeyProtector | Where-Object KeyProtectorType -eq "TpmPin")) {
@@ -425,7 +429,8 @@ function Show-RecoveryPassword {
 
     .DESCRIPTION
         Writes straight to the console, which the transcript does not capture, so the key
-        never lands in the log. Waits for a key press so it can be copied into Bitwarden.
+        never lands in the log. Waits for Enter so it can be copied into Bitwarden, and
+        leaves it on screen while the drive encrypts.
     #>
     [CmdletBinding()]
     param(
@@ -443,8 +448,63 @@ function Show-RecoveryPassword {
         [Console]::WriteLine("  Recovery key: $($Item.RecoveryPassword)")
     }
 
-    Wait-Host "Press any key once the recovery key is saved..."
-    Clear-Host
+    [Console]::WriteLine("")
+    Read-Host -Prompt "Press Enter once the recovery key is saved" | Out-Null
+}
+
+function Wait-SystemDriveEncryption {
+    <#
+    .SYNOPSIS
+        Waits until BitLocker has finished encrypting the system drive, with a progress bar.
+
+    .DESCRIPTION
+        Redraws one progress bar line after each check, straight to the console, so the
+        transcript doesn't get a line for every check. Returns once the drive is no longer
+        being encrypted: fully encrypted, or stopped (then with a warning), so the reboot
+        is never held up forever.
+    #>
+    [CmdletBinding()]
+    param(
+        [ValidateRange(1, 600)]
+        [int]$IntervalSeconds = 5
+    )
+
+    $Drive  = $env:SystemDrive
+    $Volume = Get-BitLockerVolume -MountPoint $Drive -ErrorAction Stop
+
+    $BarWidth = 40
+    $Filled   = [string][char]0x2588
+    $Empty    = [string][char]0x2591
+    $Color    = [Console]::ForegroundColor
+
+    [Console]::WriteLine("")
+
+    while ($true) {
+        $Percent = [int]$Volume.EncryptionPercentage
+        $Done    = [int][math]::Floor($BarWidth * $Percent / 100)
+
+        $Line    = "`r[{0}{1}] {2,3}%   " -f ($Filled * $Done), ($Empty * ($BarWidth - $Done)), $Percent
+
+        [Console]::ForegroundColor = "White"
+        [Console]::Write($Line)
+        [Console]::ForegroundColor = $Color
+
+        if ([string]$Volume.VolumeStatus -ne "EncryptionInProgress") {
+            break
+        }
+
+        Start-Sleep -Seconds $IntervalSeconds
+        $Volume = Get-BitLockerVolume -MountPoint $Drive -ErrorAction Stop
+    }
+
+    [Console]::WriteLine("")
+
+    if ([string]$Volume.VolumeStatus -eq "FullyEncrypted") {
+        Write-Section "$Drive\ is fully encrypted." -TextColor Green
+    }
+    else {
+        Write-Section "BitLocker stopped encrypting $Drive\ at $Percent%. It is $($Volume.VolumeStatus). Restarting anyway; it picks up again after the restart." -TextColor Yellow
+    }
 }
 
 #endregion Functions
@@ -577,10 +637,18 @@ if ($Failed) {
 
 if ($RecoveryProtectors) {
     Write-Section "From now on the BitLocker PIN (your password) is asked before Windows starts."
+    Write-Section "Waiting for BitLocker to finish encrypting $env:SystemDrive\. The PC restarts by itself when it's done."
+
+    try {
+        Wait-SystemDriveEncryption
+    }
+    catch {
+        Show-Error "Could not check BitLocker encryption on $env:SystemDrive\. Restarting anyway." -ErrorRecord $_
+    }
 }
 
+Write-Section "Restarting..."
 Stop-WinDotsLog
-Wait-Host "Press any key to reboot..."
 Restart-Computer -Force
 
 #endregion Complete

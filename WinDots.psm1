@@ -1764,12 +1764,12 @@ function Register-WinDotsElevatedTask {
 
     .DESCRIPTION
         "Run with highest privileges" starts elevated without a UAC prompt; a
-        shortcut then just runs the task with schtasks.exe, from the user's normal,
-        unelevated token. The task's access list comes from the elevated session
-        that registers it, which gives it to Administrators, and an unelevated
-        token only has Administrators as deny-only: schtasks /run gets "Access is
-        denied". So the task gets an extra entry letting this user (post-install's
-        account, also its principal) read and run it.
+        shortcut then just starts the task (WinDotsLauncher.exe or schtasks.exe),
+        from the user's normal, unelevated token. The task's access list comes from
+        the elevated session that registers it, which gives it to Administrators,
+        and an unelevated token only has Administrators as deny-only: starting the
+        task gets "Access is denied". So the task gets an extra entry letting this
+        user (post-install's account, also its principal) read and run it.
         No time limit, and several instances can run at once.
 
     .EXAMPLE
