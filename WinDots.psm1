@@ -109,10 +109,10 @@ function Wait-InternetConnectivity {
         Polls Test-InternetConnectivity until it succeeds or the timeout passes.
 
     .DESCRIPTION
-        A NIC whose driver was just installed, or a Wi-Fi profile that was
-        just added, can take a while to get a DHCP lease, so a single probe
-        often fails on a machine that is about to come online. Returns $true
-        as soon as a probe succeeds, $false at the timeout.
+        A NIC whose driver was just installed can take a while to get a DHCP
+        lease, so a single probe often fails on a machine that is about to
+        come online. Returns $true as soon as a probe succeeds, $false at
+        the timeout.
 
     .EXAMPLE
         while (-not (Wait-InternetConnectivity)) { Wait-Host }
