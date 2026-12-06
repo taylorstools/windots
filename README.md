@@ -61,9 +61,8 @@ Fully reproducible and scripted Windows installation, because I got sick of rein
 
 Boot the WinDots USB. The command window asks for:
 
-1. **Wi-Fi** (optional): network name and password, to connect automatically after the install.
-2. **Windows username**: 1-20 letters, digits, `.`, `_` or `-`.
-3. **Windows password**, typed twice. It is also the **BitLocker startup PIN**, typed before Windows starts with a US keyboard layout, so: 4-20 plain ASCII characters. It is shown as you type.
+1. **Windows username**: 1-20 letters, digits, `.`, `_` or `-`.
+2. **Windows password**, typed twice. It is also the **BitLocker startup PIN**, typed before Windows starts with a US keyboard layout, so: 4-20 plain ASCII characters. It is shown as you type.
 
 Windows Setup then asks where to install. The account is created without a password; the password is only set at the very end of post-install.
 
@@ -73,7 +72,7 @@ Runs by itself after Setup, in a Windows Terminal window, signing in automatical
 
 **Phase 1** (the bootstrap is baked into the image, because it runs before there is a network):
 - Offers to install drivers from a folder you pick (this model's harvested drivers; see `tools/Export-Drivers.ps1`).
-- Connects to the Wi-Fi network typed in WinPE, then deletes those credentials.
+- Checks for an Internet connection. If there is none, it asks you to plug in Ethernet or pick a Wi-Fi network from the taskbar, and carries on by itself once the PC is online.
 - Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), then applies the system settings, scheduled tasks and shortcuts that need the running OS, and reboots.
 
 **Phase 2**:

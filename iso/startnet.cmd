@@ -31,28 +31,9 @@ if not defined USBDRIVE (
     exit /b 1
 )
 
-:: Prompt for Wi-Fi credentials
-set "WifiSsid="
-set "WifiPassword="
-
-:AskWifi
-set "Response="
-set /p "Response=Connect this PC to Wi-Fi automatically after Windows install? (Y/N): "
-if /i "%Response%"=="N" goto AskUserName
-if /i not "%Response%"=="Y" goto AskWifi
-echo(
-
-:GetSsid
-set /p "WifiSsid=  Network name (SSID): "
-if not defined WifiSsid goto GetSsid
-
-:GetWifiPassword
-set /p "WifiPassword=  Password: "
-if not defined WifiPassword goto GetWifiPassword
-
-:: Prompt for the Windows account
+:: Prompt for the Windows account. There is no Wi-Fi prompt: post-install asks for a
+:: network connection once drivers are in.
 :AskUserName
-echo(
 set "WinUser="
 set /p "WinUser=Windows username: "
 if not defined WinUser goto AskUserName
@@ -143,7 +124,7 @@ for %%a in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
 
 if not defined OSDRIVE (
     echo Could not find the drive Windows was installed to. Nothing was staged on it.
-    echo Rebooting will still finish Setup, but post-install will find no password or Wi-Fi.
+    echo Rebooting will still finish Setup, but post-install will find no password.
     pause
     goto Reboot
 )
@@ -154,23 +135,15 @@ fsutil.exe 8dot3name set %OSDRIVE%: 1
 :: Remove the existing 8.3 file names
 fsutil.exe 8dot3name strip /s /f %OSDRIVE%:\
 
-:: Stage the password and Wi-Fi credentials for post-install, which encrypts the password
-:: at first logon and deletes the Wi-Fi files once the profile is added
+:: Stage the password for post-install, which encrypts it at first logon
 set "Staging=%OSDRIVE%:\ProgramData\WinDots"
 md "%Staging%\Account" 2>nul
 
 setlocal EnableDelayedExpansion
 > "!Staging!\Account\Password.txt" echo(!WinPassword!
-
-if defined WifiSsid (
-    md "!Staging!\WiFi" 2>nul
-    > "!Staging!\WiFi\SSID.txt" echo(!WifiSsid!
-    > "!Staging!\WiFi\Password.txt" echo(!WifiPassword!
-)
 endlocal
 
 set "WinPassword="
-set "WifiPassword="
 del "%Answer%" >nul 2>&1
 
 echo(

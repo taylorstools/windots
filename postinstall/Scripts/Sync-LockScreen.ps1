@@ -25,11 +25,11 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-05
-    Last Updated: 2026-12-05
+    Last Updated: 2026-12-06
 #>
 param(
     [ValidateRange(5, 3600)]
-    [int]$IntervalSeconds = 30
+    [int]$IntervalSeconds = 5
 )
 
 $ErrorActionPreference = "Stop"

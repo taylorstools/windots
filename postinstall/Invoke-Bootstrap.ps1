@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    First post-install step. Installs drivers, connects Wi-Fi and waits for the network,
-    then hands off to Start-Phase1.ps1 from GitHub.
+    First post-install step. Installs drivers, makes sure the PC is online, then hands
+    off to Start-Phase1.ps1 from GitHub.
 
 .DESCRIPTION
     The one post-install script that is baked into the image: New-WinDotsISO.ps1 downloads
@@ -14,8 +14,8 @@
     - locks ProgramData\WinDots down to SYSTEM and Administrators,
     - encrypts the account password startnet.cmd staged in plain text and deletes it,
     - offers to install drivers from a folder (pnputil), so Wi-Fi and Ethernet work,
-    - adds the Wi-Fi profile from the credentials startnet.cmd staged, then deletes them,
-    - waits for an Internet connection,
+    - checks for an Internet connection and, if there is none, asks for one (Ethernet or
+      Wi-Fi from the taskbar) and carries on by itself once the PC is online,
     - updates WinDots.psm1 from GitHub and runs postinstall/Start-Phase1.ps1 in this scope.
 
     Keep it small and stable: changing it means rebuilding the ISO. Everything that can
@@ -30,7 +30,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-04
+    Last Updated: 2026-12-06
 
     Logs to ProgramData\WinDots\Logs\Phase1 <time>.log. Requires Windows PowerShell 5.1,
     run elevated.
@@ -142,100 +142,6 @@ function Install-DriverFolder {
     }
 }
 
-function Connect-StagedWiFi {
-    <#
-    .SYNOPSIS
-        Adds a Wi-Fi profile from the credentials startnet.cmd staged, then deletes them.
-
-    .DESCRIPTION
-        The files sit on the disk before BitLocker is on, so they are deleted whether or
-        not the connection works, and straight away when there is no Wi-Fi adapter. The
-        profile is for all users and connects automatically. WPA2-Personal is tried
-        first, then WPA3-Personal for networks that only offer WPA3.
-    #>
-    [CmdletBinding()]
-    param()
-
-    $Folder = Join-Path (Get-WinDotsRoot) "WiFi"
-
-    if (-not (Test-Path -LiteralPath (Join-Path $Folder "SSID.txt") -PathType Leaf)) {
-        return
-    }
-
-    try {
-        # Written by cmd in WinPE in the OEM code page, with a trailing line break
-        $OemEncoding = [System.Text.Encoding]::GetEncoding(437)
-        $Ssid = [System.IO.File]::ReadAllText((Join-Path $Folder "SSID.txt"), $OemEncoding).TrimEnd("`r", "`n")
-        $Key  = [System.IO.File]::ReadAllText((Join-Path $Folder "Password.txt"), $OemEncoding).TrimEnd("`r", "`n")
-
-        $Adapter = Get-NetAdapter -ErrorAction SilentlyContinue |
-            Where-Object PhysicalMediaType -eq "Native 802.11" |
-            Select-Object -First 1
-
-        if (-not $Adapter) {
-            Write-Section "No Wi-Fi adapter found (no driver?). Deleting the staged Wi-Fi credentials." -TextColor Yellow
-            return
-        }
-
-        $ProfilePath = Join-Path $Folder "Profile.xml"
-        $SsidXml     = [System.Security.SecurityElement]::Escape($Ssid)
-        $KeyXml      = [System.Security.SecurityElement]::Escape($Key)
-
-        foreach ($Authentication in "WPA2PSK", "WPA3SAE") {
-            Write-Section "Connecting to Wi-Fi network `"$Ssid`" ($Authentication)..."
-
-            @"
-<?xml version="1.0"?>
-<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
-    <name>$SsidXml</name>
-    <SSIDConfig>
-        <SSID>
-            <name>$SsidXml</name>
-        </SSID>
-    </SSIDConfig>
-    <connectionType>ESS</connectionType>
-    <connectionMode>auto</connectionMode>
-    <MSM>
-        <security>
-            <authEncryption>
-                <authentication>$Authentication</authentication>
-                <encryption>AES</encryption>
-                <useOneX>false</useOneX>
-            </authEncryption>
-            <sharedKey>
-                <keyType>passPhrase</keyType>
-                <protected>false</protected>
-                <keyMaterial>$KeyXml</keyMaterial>
-            </sharedKey>
-        </security>
-    </MSM>
-</WLANProfile>
-"@ | Set-Content -LiteralPath $ProfilePath -Encoding UTF8
-
-            & netsh.exe wlan add profile "filename=$ProfilePath" user=all | Out-Null
-
-            if ($LASTEXITCODE -ne 0) {
-                Write-Step "netsh could not add the Wi-Fi profile (exit code $LASTEXITCODE)." -TextColor Yellow
-                continue
-            }
-
-            # The profile connects by itself when the network is in range; this just hurries it
-            & netsh.exe wlan connect "name=$Ssid" | Out-Null
-
-            if (Wait-InternetConnectivity -TimeoutSec 30) {
-                Write-Step "Connected to `"$Ssid`"." -TextColor Green
-                return
-            }
-        }
-
-        Write-Step "Could not get online through `"$Ssid`". The profile stays, in case the network is just out of range." -TextColor Yellow
-    }
-    finally {
-        $Key = $null
-        Remove-Path -Path $Folder
-    }
-}
-
 #endregion Functions
 
 #region Prerequisites
@@ -268,13 +174,16 @@ Install-DriverFolder
 
 Write-Heading "Network"
 
-Connect-StagedWiFi
-
 Write-Section "Checking the Internet connection..."
 
-while (-not (Wait-InternetConnectivity -TimeoutSec 60)) {
-    Write-Step "No Internet connection. Plug in Ethernet or pick a Wi-Fi network from the taskbar." -TextColor Yellow
-    Wait-Host "Press any key to check again..."
+# A NIC whose driver was just installed can take a few seconds to get a DHCP lease
+if (-not (Wait-InternetConnectivity -TimeoutSec 20)) {
+    Write-Section "No Internet connection. Connect this PC to the Internet: plug in Ethernet, or pick a" -TextColor Yellow
+    Write-Step "Wi-Fi network from the network icon on the taskbar. Setup carries on by itself once it's online." -TextColor Yellow
+
+    while (-not (Test-InternetConnectivity)) {
+        Start-Sleep -Seconds 3
+    }
 }
 
 Write-Step "Online." -TextColor Green
