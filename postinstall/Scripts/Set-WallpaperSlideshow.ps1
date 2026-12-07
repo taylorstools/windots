@@ -20,7 +20,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-04
-    Last Updated: 2026-12-04
+    Last Updated: 2026-12-06
 #>
 param(
     # The wallpapers folder of the repo Sync-Wallpapers.ps1 mirrors
@@ -51,10 +51,11 @@ function Register-Retry {
     .SYNOPSIS
         Runs this script again, hidden and not elevated, at the next sign-in.
     #>
-    $Conhost = Join-Path $env:SystemRoot "System32\conhost.exe"
+    # WinDotsLauncher.exe /hidden, as New-WinDotsHiddenTaskAction in WinDots.psm1 does
+    $Launcher = Join-Path $env:ProgramData "WinDots\Scripts\WinDotsLauncher.exe"
 
     Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce" -Name "WinDots Wallpaper Slideshow" `
-        -Value "`"$Conhost`" --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+        -Value "`"$Launcher`" /hidden powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
 
     Write-Log "Will try again at the next sign-in."
 }

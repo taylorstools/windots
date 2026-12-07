@@ -1757,6 +1757,70 @@ function Test-NvidiaDriverInf {
     $Provider -match 'NVIDIA'
 }
 
+function Get-WinDotsHiddenCommand {
+    <#
+    .SYNOPSIS
+        The command line that runs a PowerShell script with no window, for RunOnce.
+
+    .DESCRIPTION
+        See New-WinDotsHiddenTaskAction.
+
+    .EXAMPLE
+        Get-WinDotsHiddenCommand -Script "C:\ProgramData\WinDots\Scripts\Set-WallpaperSlideshow.ps1"
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Script
+    )
+
+    $Action = New-WinDotsHiddenTaskAction -Script $Script
+    "`"$($Action.Execute)`" $($Action.Arguments)"
+}
+
+function New-WinDotsHiddenTaskAction {
+    <#
+    .SYNOPSIS
+        A scheduled task action that runs a PowerShell script with no window.
+
+    .DESCRIPTION
+        Runs powershell.exe -File through WinDotsLauncher.exe /hidden, which
+        Start-Phase1.ps1 builds in ProgramData\WinDots\Scripts: no console window
+        at all, and the task's result is the script's exit code. Not
+        conhost.exe --headless: started at sign-in, before a console had been
+        opened in the session, that failed with "The system cannot find the
+        path specified" (0x80070003) and ran nothing.
+
+        Throws when the launcher hasn't been built.
+
+    .EXAMPLE
+        New-WinDotsHiddenTaskAction -Script (Save-WinDotsTaskScript -Name "Mount-NasDrive.ps1")
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Script,
+
+        # Added after the script path, as typed
+        [string]$Arguments
+    )
+
+    $Launcher = Join-Path (Get-WinDotsRoot) "Scripts\WinDotsLauncher.exe"
+
+    if (-not (Test-Path -LiteralPath $Launcher -PathType Leaf)) {
+        throw "$Launcher is missing. Start-Phase1.ps1 builds it."
+    }
+
+    $Argument = "/hidden powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Script`""
+
+    if ($Arguments) {
+        $Argument += " $Arguments"
+    }
+
+    New-ScheduledTaskAction -Execute $Launcher -Argument $Argument
+}
+
 function Register-WinDotsElevatedTask {
     <#
     .SYNOPSIS

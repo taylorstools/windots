@@ -207,9 +207,8 @@ function Register-TopgradeTask {
         TaskName    = "Topgrade"
         TaskPath    = "\WinDots\"
         Description = "Updates every app with topgrade at sign-in and daily."
-        # conhost --headless: no window. Nothing in the run may prompt, as nobody would see it
-        Action      = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot "System32\conhost.exe") `
-                          -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Script`""
+        # No window. Nothing in the run may prompt, as nobody would see it
+        Action      = New-WinDotsHiddenTaskAction -Script $Script
         Trigger     = @($LogonTrigger, (New-ScheduledTaskTrigger -Daily -At "12:00"))
         Principal   = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Highest
         Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
@@ -239,8 +238,7 @@ function Register-DesktopShortcutTask {
         TaskName    = "Remove Desktop App Shortcuts"
         TaskPath    = "\WinDots\"
         Description = "Removes the desktop shortcuts installers and app updates add, and keeps the ones you made."
-        Action      = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot "System32\conhost.exe") `
-                          -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Script`""
+        Action      = New-WinDotsHiddenTaskAction -Script $Script
         # No RepetitionDuration: repeats indefinitely
         Trigger     = @(
                           New-ScheduledTaskTrigger -AtLogOn -User "$env:COMPUTERNAME\$env:USERNAME"

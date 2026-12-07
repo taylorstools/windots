@@ -1,8 +1,10 @@
-// WinDotsLauncher.exe: starts a WinDots elevated task, or Terminal in a folder, without a
-// console window. Start-Phase1.ps1 compiles it with Add-Type next to this file.
+// WinDotsLauncher.exe: starts a WinDots elevated task, Terminal in a folder, or a console
+// program, without a console window. Start-Phase1.ps1 compiles it with Add-Type next to
+// this file.
 //
 //   WinDotsLauncher.exe /task "\WinDots\Terminal (Admin)" ["argument"]
 //   WinDotsLauncher.exe /terminal "folder"
+//   WinDotsLauncher.exe /hidden program [arguments...]
 //
 // /task is what the Terminal (Admin), PowerShell ISE (Admin) and Boot to NixOS shortcuts and
 // the "Open in Terminal (Admin)" folder menu run, from the user's unelevated token. They used
@@ -16,12 +18,22 @@
 // directory and "-d .", not as text on its command line, where wt.exe would read any ";" in a
 // folder name as a new command. A folder that doesn't exist opens the user's profile.
 //
-// Errors are shown in a message box, as there is no console to print them to.
+// /hidden is what the WinDots background tasks run (New-WinDotsHiddenTaskAction), e.g.
+// /hidden powershell.exe -NoProfile -File "script.ps1". The program gets no console window
+// at all (CREATE_NO_WINDOW), and the launcher waits for it and exits with its exit code, so
+// Task Scheduler shows how the program ended. These tasks used to run conhost.exe
+// --headless, which at sign-in, before a console had been opened in the session, failed
+// with "The system cannot find the path specified" (0x80070003) and ran nothing.
+//
+// Errors are shown in a message box, as there is no console to print them to; /hidden runs
+// unattended, so it returns them as its exit code instead.
 
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using System.Windows.Forms;
 
 namespace WinDotsLauncher
@@ -45,7 +57,12 @@ namespace WinDotsLauncher
                     return 0;
                 }
 
-                throw new ArgumentException("Usage: WinDotsLauncher.exe /task <task path> [argument] | /terminal <folder>");
+                if (args.Length >= 2 && args[0] == "/hidden")
+                {
+                    return RunHidden(args);
+                }
+
+                throw new ArgumentException("Usage: WinDotsLauncher.exe /task <task path> [argument] | /terminal <folder> | /hidden <program> [arguments]");
             }
             catch (Exception ex)
             {
@@ -84,6 +101,66 @@ namespace WinDotsLauncher
             info.WorkingDirectory = folder;
             info.UseShellExecute = false;
             Process.Start(info);
+        }
+
+        // args[1] is the program, the rest its arguments, quoted again for its command line
+        static int RunHidden(string[] args)
+        {
+            StringBuilder arguments = new StringBuilder();
+
+            for (int i = 2; i < args.Length; i++)
+            {
+                if (arguments.Length > 0) { arguments.Append(' '); }
+                arguments.Append(QuoteArgument(args[i]));
+            }
+
+            ProcessStartInfo info = new ProcessStartInfo(args[1], arguments.ToString());
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+
+            try
+            {
+                using (Process process = Process.Start(info))
+                {
+                    process.WaitForExit();
+                    return process.ExitCode;
+                }
+            }
+            catch (Win32Exception ex)
+            {
+                // The program couldn't start, e.g. 2 when it doesn't exist
+                return ex.NativeErrorCode;
+            }
+        }
+
+        // The quoting CommandLineToArgvW and the C runtime undo: backslashes are only
+        // special before a quote
+        static string QuoteArgument(string argument)
+        {
+            if (argument.Length > 0 && argument.IndexOfAny(new char[] { ' ', '\t', '"' }) < 0)
+            {
+                return argument;
+            }
+
+            StringBuilder quoted = new StringBuilder("\"");
+            int backslashes = 0;
+
+            foreach (char c in argument)
+            {
+                if (c == '\\')
+                {
+                    backslashes++;
+                    continue;
+                }
+
+                quoted.Append('\\', c == '"' ? backslashes * 2 + 1 : backslashes);
+                quoted.Append(c);
+                backslashes = 0;
+            }
+
+            quoted.Append('\\', backslashes * 2);
+            quoted.Append('"');
+            return quoted.ToString();
         }
     }
 }

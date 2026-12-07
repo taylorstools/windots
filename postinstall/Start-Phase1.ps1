@@ -220,7 +220,7 @@ function Export-ExeIcon {
         Saves an executable's first icon, every size, as an .ico file.
 
     .DESCRIPTION
-        For a shortcut that runs something else (conhost starting a task) but should look
+        For a shortcut that runs something else (the launcher starting a task) but should look
         like the app. Store apps move to a new folder at every update, which would leave a
         shortcut pointing into one without an icon; a copy in ProgramData\WinDots\Icons
         stays put. The file is loaded as data only, so none of its code runs.
@@ -591,14 +591,14 @@ else {
 #region Shortcuts and tasks
 
 $StartMenu  = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"
-$Conhost    = Join-Path $env:SystemRoot "System32\conhost.exe"
 $IconFolder = New-Folder -Path (Join-Path (Get-WinDotsRoot) "Icons")
 
 Write-Section "Building the WinDots launcher..."
 
 # The shortcuts and the folder menu below start their elevated tasks through this small
 # windowless program, not conhost --headless schtasks.exe: after a restart, a headless
-# conhost started from Explorer ran nothing until a console had been opened once.
+# conhost started from Explorer ran nothing until a console had been opened once. The
+# background tasks run their scripts through it too (New-WinDotsHiddenTaskAction).
 $LauncherSource = Save-WinDotsTaskScript -Name "WinDotsLauncher.cs"
 $Launcher       = Join-Path (Split-Path -Path $LauncherSource) "WinDotsLauncher.exe"
 
@@ -717,8 +717,7 @@ $NasTask = @{
     TaskName    = "Mount NAS Drive"
     TaskPath    = "\WinDots\"
     Description = "Maps the NAS drive while the NAS answers and removes it while it doesn't, so Explorer never hangs on it."
-    Action      = New-ScheduledTaskAction -Execute $Conhost `
-                      -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$NasScript`""
+    Action      = New-WinDotsHiddenTaskAction -Script $NasScript
     Trigger     = New-ScheduledTaskTrigger -AtLogOn -User "$env:COMPUTERNAME\$env:USERNAME"
     Principal   = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
     Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
@@ -786,7 +785,7 @@ Register-ScheduledTask @WallpaperTask -Force | Out-Null
 $SlideshowScript = Save-WinDotsTaskScript -Name "Set-WallpaperSlideshow.ps1"
 
 Set-RegValue -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce" -Name "WinDots Wallpaper Slideshow" `
-    -Value "`"$Conhost`" --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$SlideshowScript`"" -Type String
+    -Value (Get-WinDotsHiddenCommand -Script $SlideshowScript) -Type String
 
 # Keeps running from sign-in, as this user and not elevated, for the same reason
 $LockScreenScript = Save-WinDotsTaskScript -Name "Sync-LockScreen.ps1"
@@ -795,8 +794,7 @@ $LockScreenTask = @{
     TaskName    = "Sync Lock Screen"
     TaskPath    = "\WinDots\"
     Description = "Keeps the lock screen picture the same as the desktop wallpaper, from sign-in."
-    Action      = New-ScheduledTaskAction -Execute $Conhost `
-                      -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$LockScreenScript`""
+    Action      = New-WinDotsHiddenTaskAction -Script $LockScreenScript
     Trigger     = New-ScheduledTaskTrigger -AtLogOn -User "$env:COMPUTERNAME\$env:USERNAME"
     Principal   = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
     Settings    = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
