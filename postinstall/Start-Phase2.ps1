@@ -35,7 +35,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-06
+    Last Updated: 2026-12-07
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -515,6 +515,7 @@ Write-Banner
 Write-Step "PHASE 2"
 
 Confirm-Admin
+Enable-KeepAwake
 
 # Phase 1's auto sign-in got us here; the end of this phase sets the permanent one
 Disable-AutoLogon

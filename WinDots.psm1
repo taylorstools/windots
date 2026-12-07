@@ -1381,6 +1381,140 @@ namespace WinDots
 "@
 }
 
+function Enable-KeepAwake {
+    <#
+    .SYNOPSIS
+        Keeps the PC awake and the screen on until this PowerShell process exits.
+
+    .DESCRIPTION
+        Creates a power request for the system and the display, so the power
+        plan's timeouts never sleep the PC or turn the screen off while a
+        post-install phase runs, whatever the phase sets them to. It is listed
+        in powercfg /requests as "WinDots post-install in progress".
+
+        A power request doesn't stop the inactivity lock (WinDots.reg's
+        InactivityTimeoutSecs), which goes by the last input. So while nobody
+        touches the PC, a mouse move of 0 pixels every 30 seconds resets that;
+        it doesn't move the pointer. Both run outside PowerShell, so they keep
+        going during a long command such as a winget install.
+
+        Windows ends both when the process exits, so there is nothing to undo
+        and a phase that crashes can't leave the PC stuck awake. Calling this
+        again in the same process doesn't start a second one. A failure is only a
+        warning.
+
+    .EXAMPLE
+        Enable-KeepAwake
+    #>
+    [CmdletBinding()]
+    param()
+
+    try {
+        if (-not ("WinDots.KeepAwake" -as [type])) {
+            Add-Type -ErrorAction Stop -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+namespace WinDots
+{
+    public static class KeepAwake
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct ReasonContext
+        {
+            public uint Version;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.LPWStr)]
+            public string SimpleReasonString;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LastInputInfo
+        {
+            public uint Size;
+            public uint Time;
+        }
+
+        private const uint SimpleStringFlag = 1;
+        private const int DisplayRequired = 0;
+        private const int SystemRequired = 1;
+        private const uint MouseMove = 1;
+        private const int IdleMs = 30000;
+
+        // Held for the life of the process; Windows ends the request when it exits. The
+        // timer is kept here too, as one nothing refers to gets garbage collected.
+        private static IntPtr request = IntPtr.Zero;
+        private static Timer nudge;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr PowerCreateRequest(ref ReasonContext context);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool PowerSetRequest(IntPtr powerRequest, int requestType);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+        [DllImport("user32.dll")]
+        private static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extraInfo);
+
+        public static void Enable(string reason)
+        {
+            if (request != IntPtr.Zero) { return; }
+
+            ReasonContext context = new ReasonContext();
+            context.Flags = SimpleStringFlag;
+            context.SimpleReasonString = reason;
+
+            IntPtr handle = PowerCreateRequest(ref context);
+            if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+
+            if (!PowerSetRequest(handle, SystemRequired) || !PowerSetRequest(handle, DisplayRequired))
+            {
+                int error = Marshal.GetLastWin32Error();
+                CloseHandle(handle);
+                throw new Win32Exception(error);
+            }
+
+            request = handle;
+            nudge = new Timer(NudgeIdleTime, null, IdleMs, IdleMs);
+        }
+
+        // Only when nobody has touched the PC for 30 seconds, so it never gets in the way
+        private static void NudgeIdleTime(object state)
+        {
+            LastInputInfo info = new LastInputInfo();
+            info.Size = (uint)Marshal.SizeOf(typeof(LastInputInfo));
+
+            if (GetLastInputInfo(ref info) && unchecked((uint)Environment.TickCount - info.Time) >= IdleMs)
+            {
+                mouse_event(MouseMove, 0, 0, 0, UIntPtr.Zero);
+            }
+        }
+    }
+}
+"@
+        }
+
+        [WinDots.KeepAwake]::Enable("WinDots post-install in progress")
+        Write-Step "The screen stays on and the PC awake until this phase ends."
+    }
+    catch {
+        Write-Step "Could not keep the PC awake, so the screen may turn off or lock: $($_.Exception.Message)" -TextColor Yellow
+    }
+}
+
 function Enable-AutoLogon {
     <#
     .SYNOPSIS

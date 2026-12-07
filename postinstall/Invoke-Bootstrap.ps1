@@ -30,7 +30,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-06
+    Last Updated: 2026-12-07
 
     Logs to ProgramData\WinDots\Logs\Phase1 <time>.log. Requires Windows PowerShell 5.1,
     run elevated.
@@ -150,6 +150,7 @@ Write-Banner
 Write-Step "PHASE 1"
 
 Confirm-Admin
+Enable-KeepAwake
 
 # WinDots runs scripts from here elevated, so only SYSTEM and Administrators may change them
 Protect-WinDotsFolder -Path (Get-WinDotsRoot)
