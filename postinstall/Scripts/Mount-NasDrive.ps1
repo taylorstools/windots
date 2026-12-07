@@ -15,9 +15,14 @@
     the same ones. If they ever differ, save the NAS's in Credential Manager
     (cmdkey /add:tower.lan /user:<name> /pass) and this picks them up.
 
-    The drive is mapped and removed with WNetAddConnection2 and WNetCancelConnection2,
-    what Explorer's Map network drive and net use call, which tell Explorer about the
-    change. New-SmbMapping's drive worked from PowerShell but never showed in Explorer.
+    The drive is mapped and removed with net use, which tells Explorer about the change.
+    New-SmbMapping's drive worked from PowerShell but only showed in Explorer after
+    Explorer restarted. net use's /persistent:no also makes "not remembered" the default
+    for later net use commands.
+
+    Explorer shows the drive as Label (T:) instead of "TaylorNAS (\\tower.lan) (T:)":
+    the label is Explorer's own per-share _LabelFromReg value, what renaming the drive in
+    Explorer writes, set before mapping.
 
     The NAS is reached by its name in the router's DNS (tower.lan), not tower.local:
     .local names resolve by multicast (mDNS), which the EnableMulticast policy in
@@ -39,6 +44,7 @@ param(
     [string]$Server = "tower.lan",
     [string]$Share = "TaylorNAS",
     [string]$DriveLetter = "T:",
+    [string]$Label = $Share,
     [int]$IntervalSeconds = 30,
     [int]$TimeoutMs = 1000
 )
@@ -52,6 +58,15 @@ if ((Test-Path -LiteralPath $LogFile) -and (Get-Item -LiteralPath $LogFile).Leng
     Remove-Item -LiteralPath $LogFile -Force
 }
 
+# Explorer keys a share's settings by its path with \ written as #
+$LabelKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\$($RemotePath.Replace('\', '#'))"
+
+if (-not (Test-Path -LiteralPath $LabelKey)) {
+    New-Item -Path $LabelKey | Out-Null
+}
+
+Set-ItemProperty -LiteralPath $LabelKey -Name "_LabelFromReg" -Value $Label
+
 function Write-Log {
     param([string]$Message)
 
@@ -60,65 +75,29 @@ function Write-Log {
     Add-Content -LiteralPath $LogFile -Value $Line
 }
 
-Add-Type -TypeDefinition @"
-using System;
-using System.ComponentModel;
-using System.Runtime.InteropServices;
+function Invoke-NetUse {
+    <#
+    .SYNOPSIS
+        Runs net use with the given arguments; throws its error text when it fails.
+    #>
+    $Output = & net.exe use @args 2>&1
 
-namespace WinDotsNas
-{
-    public static class NetDrive
-    {
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private class NETRESOURCE
-        {
-            public int Scope;
-            public int Type;
-            public int DisplayType;
-            public int Usage;
-            public string LocalName;
-            public string RemoteName;
-            public string Comment;
-            public string Provider;
-        }
-
-        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
-        private static extern int WNetAddConnection2(NETRESOURCE resource, string password, string userName, int flags);
-
-        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
-        private static extern int WNetCancelConnection2(string name, int flags, bool force);
-
-        // For this sign-in only: no CONNECT_UPDATE_PROFILE, so it isn't remembered
-        public static void Map(string localName, string remoteName)
-        {
-            NETRESOURCE resource = new NETRESOURCE();
-            resource.Type = 1; // RESOURCETYPE_DISK
-            resource.LocalName = localName;
-            resource.RemoteName = remoteName;
-
-            int result = WNetAddConnection2(resource, null, null, 0);
-            if (result != 0) { throw new Win32Exception(result); }
-        }
-
-        public static void Unmap(string localName)
-        {
-            int result = WNetCancelConnection2(localName, 0, true);
-            if (result != 0) { throw new Win32Exception(result); }
-        }
+    if ($LASTEXITCODE -ne 0) {
+        # "System error 86 has occurred.", blank lines, then the reason
+        # Its stderr lines come back as ErrorRecords, whose text is in the exception
+        throw ((@($Output) | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } } |
+            ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join " ")
     }
 }
-"@
 
 function Remove-NasDrive {
     try {
-        [WinDotsNas.NetDrive]::Unmap($DriveLetter)
+        Invoke-NetUse $DriveLetter /delete /y
     }
     catch {
-        # A mapping made some other way (New-SmbMapping) may not be known to WNet
         Remove-SmbMapping -LocalPath $DriveLetter -Force -ErrorAction SilentlyContinue
     }
 }
-
 function Get-NasState {
     <#
     .SYNOPSIS
@@ -172,13 +151,12 @@ while ($true) {
 
         if (-not $Mapping) {
             try {
-                [WinDotsNas.NetDrive]::Map($DriveLetter, $RemotePath)
+                Invoke-NetUse $DriveLetter $RemotePath /persistent:no
                 Write-Log "Mapped $DriveLetter to $RemotePath."
                 $LastError = $null
             }
             catch {
-                # The method call wraps the Win32 error
-                $Message = $_.Exception.GetBaseException().Message
+                $Message = $_.Exception.Message
 
                 if ($Message -ne $LastError) {
                     Write-Log "Could not map $DriveLetter to ${RemotePath}: $Message"
