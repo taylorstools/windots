@@ -26,7 +26,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2025-11-11
-    Last Updated: 2026-12-05
+    Last Updated: 2026-12-06
 #>
 
 $ErrorActionPreference = "Stop"
@@ -62,6 +62,21 @@ function Import-GitHubModule {
 Import-GitHubModule -Files @("WinDots.psm1")
 
 #endregion Import WinDots Module
+
+#region Get WinDots Commit
+
+# The main commit this build starts from, for the end of the ISO name. Left off when
+# GitHub's API can't be reached; without signing in it allows 60 requests an hour.
+try {
+    $Commit = (Invoke-RestMethod -Uri "https://api.github.com/repos/taylorstools/windots/git/ref/heads/main" `
+                                 -UseBasicParsing).object.sha.Substring(0, 7)
+}
+catch {
+    $Commit = $null
+    Write-Step "Could not get the WinDots commit from GitHub; the ISO name will go without it." -TextColor Yellow
+}
+
+#endregion Get WinDots Commit
 
 #region Functions
 
@@ -633,7 +648,7 @@ $Date = Get-Date -Format "MM-dd-yy"
 
 # ImageName comes from the wim metadata, so strip anything illegal in a file name
 $InvalidChars = [RegEx]::Escape(-join [System.IO.Path]::GetInvalidFileNameChars())
-$IsoName = "WinDots $OSBuild $Date" -replace "[$InvalidChars]", "-"
+$IsoName = (@("WinDots", $OSBuild, $Date, $Commit) | Where-Object { $_ }) -join " " -replace "[$InvalidChars]", "-"
 
 $IsoPath = Join-Path $OutputDirectory "$IsoName.iso"
 $Counter = 2
