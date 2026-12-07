@@ -15,6 +15,10 @@
     the same ones. If they ever differ, save the NAS's in Credential Manager
     (cmdkey /add:tower.lan /user:<name> /pass) and this picks them up.
 
+    The drive is mapped and removed with WNetAddConnection2 and WNetCancelConnection2,
+    what Explorer's Map network drive and net use call, which tell Explorer about the
+    change. New-SmbMapping's drive worked from PowerShell but never showed in Explorer.
+
     The NAS is reached by its name in the router's DNS (tower.lan), not tower.local:
     .local names resolve by multicast (mDNS), which the EnableMulticast policy in
     WinDots.reg turns off along with LLMNR.
@@ -29,7 +33,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-04
+    Last Updated: 2026-12-06
 #>
 param(
     [string]$Server = "tower.lan",
@@ -54,6 +58,65 @@ function Write-Log {
     $Line = "{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $Message
     Write-Host $Line
     Add-Content -LiteralPath $LogFile -Value $Line
+}
+
+Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace WinDotsNas
+{
+    public static class NetDrive
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private class NETRESOURCE
+        {
+            public int Scope;
+            public int Type;
+            public int DisplayType;
+            public int Usage;
+            public string LocalName;
+            public string RemoteName;
+            public string Comment;
+            public string Provider;
+        }
+
+        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+        private static extern int WNetAddConnection2(NETRESOURCE resource, string password, string userName, int flags);
+
+        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+        private static extern int WNetCancelConnection2(string name, int flags, bool force);
+
+        // For this sign-in only: no CONNECT_UPDATE_PROFILE, so it isn't remembered
+        public static void Map(string localName, string remoteName)
+        {
+            NETRESOURCE resource = new NETRESOURCE();
+            resource.Type = 1; // RESOURCETYPE_DISK
+            resource.LocalName = localName;
+            resource.RemoteName = remoteName;
+
+            int result = WNetAddConnection2(resource, null, null, 0);
+            if (result != 0) { throw new Win32Exception(result); }
+        }
+
+        public static void Unmap(string localName)
+        {
+            int result = WNetCancelConnection2(localName, 0, true);
+            if (result != 0) { throw new Win32Exception(result); }
+        }
+    }
+}
+"@
+
+function Remove-NasDrive {
+    try {
+        [WinDotsNas.NetDrive]::Unmap($DriveLetter)
+    }
+    catch {
+        # A mapping made some other way (New-SmbMapping) may not be known to WNet
+        Remove-SmbMapping -LocalPath $DriveLetter -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Get-NasState {
@@ -102,27 +165,30 @@ while ($true) {
     if ($State -eq "online") {
         if ($Mapping -and $Mapping.Status -ne "OK") {
             # Stale mapping left over from an outage: drop it so it's recreated cleanly
-            Remove-SmbMapping -LocalPath $DriveLetter -Force -ErrorAction SilentlyContinue
+            Remove-NasDrive
             Write-Log "Removed the stale $DriveLetter mapping (status $($Mapping.Status))."
             $Mapping = $null
         }
 
         if (-not $Mapping) {
             try {
-                New-SmbMapping -LocalPath $DriveLetter -RemotePath $RemotePath -Persistent $false -ErrorAction Stop | Out-Null
+                [WinDotsNas.NetDrive]::Map($DriveLetter, $RemotePath)
                 Write-Log "Mapped $DriveLetter to $RemotePath."
                 $LastError = $null
             }
             catch {
-                if ($_.Exception.Message -ne $LastError) {
-                    Write-Log "Could not map $DriveLetter to ${RemotePath}: $($_.Exception.Message)"
-                    $LastError = $_.Exception.Message
+                # The method call wraps the Win32 error
+                $Message = $_.Exception.GetBaseException().Message
+
+                if ($Message -ne $LastError) {
+                    Write-Log "Could not map $DriveLetter to ${RemotePath}: $Message"
+                    $LastError = $Message
                 }
             }
         }
     }
     elseif ($Mapping) {
-        Remove-SmbMapping -LocalPath $DriveLetter -Force -ErrorAction SilentlyContinue
+        Remove-NasDrive
         Write-Log "Removed $DriveLetter while the NAS is $State."
     }
 
