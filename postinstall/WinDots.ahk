@@ -11,6 +11,8 @@
 ;   Win+Shift+B    Night light on/off.
 ;   Win+Q          Quits the app in front (closes all of its windows).
 ;   Win+B          Chrome.
+;   Win+K          Stay awake on/off: no dimming, screen off, inactivity lock or sleep
+;                  until pressed again or sign-out. Replaces Windows' Cast shortcut.
 ;
 ; The Copilot key opens Claude through a Windows policy (iso/WinDots.reg), not here.
 
@@ -25,6 +27,7 @@ CoordMode("Pixel", "Screen")
 TerminalWindows := "ahk_class CASCADIA_HOSTING_WINDOW_CLASS ahk_exe WindowsTerminal.exe"
 Picking := false
 Picker := 0
+StayAwake := false
 
 ;region Hotkeys
 
@@ -57,6 +60,8 @@ Picker := 0
 #q::QuitActiveApp()
 
 #b::Run("chrome.exe")
+
+#k::ToggleStayAwake()
 
 #HotIf Picking
 LButton::StopColorPicker(true)
@@ -251,6 +256,33 @@ ToggleNightLight() {
 }
 
 ;endregion Night light
+
+;region Stay awake
+
+; SetThreadExecutionState keeps the screen on and the PC out of sleep for as long as this
+; script runs, the way a playing video does. The inactivity lock (InactivityTimeoutSecs,
+; 7 minutes) goes by the last input instead, so while idle a mouse move of 0 pixels every
+; 30 seconds resets that; it doesn't move the pointer. Turning it off hands everything
+; back to the power plan's timeouts.
+ToggleStayAwake() {
+    global StayAwake
+
+    StayAwake := !StayAwake
+
+    ; ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED, or ES_CONTINUOUS alone to clear
+    DllCall("SetThreadExecutionState", "UInt", StayAwake ? 0x80000003 : 0x80000000, "UInt")
+    SetTimer(NudgeIdleTime, StayAwake ? 30000 : 0)
+
+    TrayTip(StayAwake ? "PC will now stay awake" : "PC will now dim, lock and sleep", "WinDots", "Iconi Mute")
+}
+
+NudgeIdleTime() {
+    ; MOUSEEVENTF_MOVE by 0, 0
+    if (A_TimeIdle >= 30000)
+        DllCall("mouse_event", "UInt", 0x1, "Int", 0, "Int", 0, "UInt", 0, "UPtr", 0)
+}
+
+;endregion Stay awake
 
 ;region Windows
 
