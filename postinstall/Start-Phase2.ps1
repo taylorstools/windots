@@ -278,7 +278,9 @@ function Install-NvidiaDriver {
 
     Write-Step "NVIDIA GPU found: $($NvidiaGpu.Name)"
 
-    $Download = Join-Path $env:TEMP "NVCleanstall"
+    # Not %TEMP%\NVCleanstall: that is NVCleanstall's own work folder, which it empties while
+    # copying the installer files, and it can't delete its own running .exe from there
+    $Download = Join-Path $env:TEMP "WinDots-NVCleanstall"
     Remove-Path -Path $Download
 
     # The package's installer is the app itself; it only installs with /install
@@ -429,7 +431,7 @@ function Show-RecoveryPassword {
 
     .DESCRIPTION
         Writes straight to the console, which the transcript does not capture, so the key
-        never lands in the log. Waits for Enter so it can be copied into Bitwarden, and
+        never lands in the log. Waits for Enter so it can be saved somewhere safe, and
         leaves it on screen while the drive encrypts.
     #>
     [CmdletBinding()]
@@ -438,7 +440,7 @@ function Show-RecoveryPassword {
         [object[]]$Protector
     )
 
-    Write-Section "BitLocker recovery key. Save it in Bitwarden now; it is not stored anywhere else." `
+    Write-Section "Save your BitLocker recovery key somewhere safe now." `
         -TextColor Black -BackgroundColor Yellow
 
     foreach ($Item in $Protector) {

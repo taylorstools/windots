@@ -77,7 +77,7 @@ Runs by itself after Setup, in a Windows Terminal window, signing in automatical
 
 **Phase 2**:
 - Installs the apps with winget, the AutoHotkey startup script, topgrade and its task, and NVCleanstall if there is an NVIDIA GPU (interactive).
-- Turns on BitLocker (XTS-AES 256, TPM+PIN with your password as the PIN) and **shows the recovery key once, on screen only**: save it in Bitwarden.
+- Turns on BitLocker (XTS-AES 256, TPM+PIN with your password as the PIN) and **shows the recovery key once, on screen only**: save it somewhere safe.
 - Sets your password, turns on automatic sign-in and reboots. From then on the BitLocker PIN is asked before Windows starts.
 
 The NAS drive (`T:`) signs in with your Windows username and password, so give the NAS account the same ones.
