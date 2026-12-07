@@ -147,7 +147,7 @@ function Install-DriverFolder {
 #region Prerequisites
 
 Write-Banner
-Write-Heading "WinDots Post-Install - Phase 1"
+Write-Step "PHASE 1"
 
 Confirm-Admin
 

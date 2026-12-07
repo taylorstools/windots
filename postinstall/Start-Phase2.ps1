@@ -512,7 +512,7 @@ function Wait-SystemDriveEncryption {
 #region Prerequisites
 
 Write-Banner
-Write-Heading "WinDots Post-Install - Phase 2"
+Write-Step "PHASE 2"
 
 Confirm-Admin
 
