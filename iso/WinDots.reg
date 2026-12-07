@@ -343,10 +343,6 @@ Windows Registry Editor Version 5.00
 [HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsCopilot]
 "TurnOffWindowsCopilot"=dword:00000001
 
-; Copilot key (laptops that have one) opens Claude. Takes a packaged app's AUMID (Get-StartApps)
-[HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsAI]
-"SetCopilotHardwareKey"="Claude_pzs8sxrjxfjjc!Claude"
-
 ; --- Content delivery / suggestions ---
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager]
 "SoftLandingEnabled"=dword:00000000

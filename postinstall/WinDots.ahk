@@ -13,8 +13,8 @@
 ;   Win+B          Chrome.
 ;   Win+K          Stay awake on/off: no dimming, screen off, inactivity lock or sleep
 ;                  until pressed again or sign-out. Replaces Windows' Cast shortcut.
-;
-; The Copilot key opens Claude through a Windows policy (iso/WinDots.reg), not here.
+;   Copilot key    Claude (laptops that have one). Not the SetCopilotHardwareKey policy:
+;                  that only takes a Store app, and winget installs Claude's desktop app.
 
 #Requires AutoHotkey v2.0
 #SingleInstance Force
@@ -62,6 +62,10 @@ StayAwake := false
 #b::Run("chrome.exe")
 
 #k::ToggleStayAwake()
+
+; The Copilot key sends Win+Shift+F23. Claude runs one instance, so starting it again just
+; brings its window up, also from the notification area.
+#+F23::Run("shell:AppsFolder\com.squirrel.AnthropicClaude.claude")
 
 #HotIf Picking
 LButton::StopColorPicker(true)

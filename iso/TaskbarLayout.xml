@@ -6,7 +6,8 @@
 	Pins for apps post-install installs later show up after its final reboot.
 	Store apps: taskbar:UWA with the AUMID (Get-StartApps). Desktop apps: a .lnk path, or
 	the AppID from Get-StartApps when the app only gives its installing user a shortcut
-	(Audacity 4's MSI: "Audacity 4.0" in that user's Start menu). Terminal (Admin) and
+	(Audacity 4's MSI: "Audacity 4.0" in that user's Start menu; Claude's per-user
+	installer, which isn't the Store package). Terminal (Admin) and
 	PowerShell ISE (Admin) are created by Start-Phase1.ps1, the rest are installed by
 	Start-Phase2.ps1 (machine-wide where the package allows).
 -->
@@ -23,7 +24,7 @@
 				<taskbar:UWA AppUserModelID="Microsoft.WindowsNotepad_8wekyb3d8bbwe!App" />
 				<taskbar:DesktopApp DesktopApplicationLinkPath="%ALLUSERSPROFILE%\Microsoft\Windows\Start Menu\Programs\Terminal (Admin).lnk" />
 				<taskbar:DesktopApp DesktopApplicationLinkPath="%ALLUSERSPROFILE%\Microsoft\Windows\Start Menu\Programs\PowerShell ISE (Admin).lnk" />
-				<taskbar:UWA AppUserModelID="Claude_pzs8sxrjxfjjc!Claude" />
+				<taskbar:DesktopApp DesktopApplicationID="com.squirrel.AnthropicClaude.claude" />
 				<taskbar:DesktopApp DesktopApplicationLinkPath="%ALLUSERSPROFILE%\Microsoft\Windows\Start Menu\Programs\VSCodium\VSCodium.lnk" />
 				<taskbar:DesktopApp DesktopApplicationLinkPath="%ALLUSERSPROFILE%\Microsoft\Windows\Start Menu\Programs\Obsidian.lnk" />
 				<taskbar:DesktopApp DesktopApplicationID="{6D809377-6AF0-444B-8957-A3773F02200E}\Audacity 4\bin\Audacity4.exe" />

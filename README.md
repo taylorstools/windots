@@ -103,7 +103,8 @@ The BitLocker PIN does not change with it. To change the PIN: `manage-bde -chang
 | Win+Shift+B | Night light on/off |
 | Win+Q | Quits the app in front (all its windows) |
 | Win+B | Chrome |
-| Copilot key | Claude (a Windows policy, not the script) |
+| Win+K | Stay awake on/off: no dimming, screen off, inactivity lock or sleep until pressed again |
+| Copilot key | Claude (laptops that have one) |
 
 ## Tools
 
