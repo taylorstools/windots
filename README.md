@@ -64,7 +64,7 @@ Boot the WinDots USB. The command window asks for:
 1. **Windows username**: 1-20 letters, digits, `.`, `_` or `-`.
 2. **Windows password**, typed twice. It is also the **BitLocker startup PIN**, typed before Windows starts with a US keyboard layout, so: 4-20 plain ASCII characters. It is shown as you type.
 
-Windows Setup then asks where to install. The account is created without a password; the password is only set at the very end of post-install.
+Windows Setup then asks where to install. The account is created without a password; post-install sets it at the end of Phase 1.
 
 ## Post-install
 
@@ -73,12 +73,12 @@ Runs by itself after Setup, in a Windows Terminal window, signing in automatical
 **Phase 1** (the bootstrap is baked into the image, because it runs before there is a network):
 - Offers to install drivers from a folder you pick (this model's harvested drivers; see `tools/Export-Drivers.ps1`).
 - Checks for an Internet connection. If there is none, it asks you to plug in Ethernet or pick a Wi-Fi network from the taskbar, and carries on by itself once the PC is online.
-- Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), then applies the system settings, scheduled tasks and shortcuts that need the running OS, and reboots.
+- Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), then applies the system settings, scheduled tasks and shortcuts that need the running OS, sets your password (so the NAS drive can sign in from Phase 2 on) and reboots, signing in automatically with it.
 
 **Phase 2**:
-- Installs the apps with winget, the AutoHotkey startup script, topgrade and its task, and NVCleanstall if there is an NVIDIA GPU (interactive).
+- Installs the apps with winget (including MinGit, a minimal Git: `git` on the PATH, no Git Bash or Explorer menu), the AutoHotkey startup script, topgrade and its task, and NVCleanstall if there is an NVIDIA GPU (interactive).
 - Turns on BitLocker (XTS-AES 256, TPM+PIN with your password as the PIN) and **shows the recovery key once, on screen only**: save it somewhere safe.
-- Sets your password, turns on automatic sign-in and reboots. From then on the BitLocker PIN is asked before Windows starts.
+- Turns on permanent automatic sign-in and reboots. From then on the BitLocker PIN is asked before Windows starts.
 
 The NAS drive (`T:`) signs in with your Windows username and password, so give the NAS account the same ones.
 

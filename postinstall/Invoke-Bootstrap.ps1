@@ -159,7 +159,7 @@ Protect-WinDotsFolder -Path (Get-WinDotsRoot)
 Disable-AutoLogon
 
 if (-not (Protect-WinDotsAccountPassword)) {
-    Write-Section "No account password was staged from WinPE. Phase 2 will ask for it at the end." -TextColor Yellow
+    Write-Section "No account password was staged from WinPE. Phase 1 will ask for it at the end." -TextColor Yellow
 }
 
 #endregion Prerequisites

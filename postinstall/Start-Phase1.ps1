@@ -27,7 +27,9 @@
       task that keeps both current, the desktop slideshow (set at the next sign-in) and a
       logon task that keeps the lock screen picture the same as the wallpaper.
 
-    Then it registers Phase 2 as the logon task, arms auto sign-in and reboots.
+    Then it sets the account password (the one typed in WinPE, or asked for here when none
+    was staged), so Phase 2's sign-in already has it and the NAS task can sign in with it,
+    registers Phase 2 as the logon task, arms auto sign-in with the password and reboots.
 
 .EXAMPLE
     Run automatically by Invoke-Bootstrap.ps1:
@@ -37,7 +39,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-06
+    Last Updated: 2026-12-07
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -808,6 +810,28 @@ Write-Step "Wallpapers and the account picture sync daily; the slideshow (shuffl
 
 #endregion Wallpapers
 
+#region Account password
+
+Write-Heading "Account"
+
+# Read before the password is set: an older ISO's bootstrap encrypted it for this user, and
+# the user's DPAPI key changes with the password
+$Password = Get-WinDotsAccountPassword
+
+if (-not $Password) {
+    Write-Section "No account password was staged from WinPE."
+    $Password = Read-WinDotsAccountPassword
+}
+
+# Stored for this PC, not the user, so Phase 2 can still read it for the BitLocker PIN
+Save-WinDotsAccountPassword -Password $Password
+
+Write-Section "Setting the password for $env:USERNAME..."
+Set-LocalUser -Name $env:USERNAME -Password $Password
+Write-Step "Password set." -TextColor Green
+
+#endregion Account password
+
 #region Stage Phase 2
 
 Write-Heading "Phase 1 Complete"
@@ -819,9 +843,10 @@ catch {
     Exit-WinDots -Message "Could not stage Phase 2." -ErrorRecord $_
 }
 
-# No password is set until the end of Phase 2, so this needs none. A count above 1 covers a
-# boot that only finishes driver installs; Phase 2 turns it off when it starts.
-Enable-AutoLogon -LogonCount 3
+# With the password just set. A count above 1 covers a boot that only finishes driver
+# installs; Phase 2 turns it off when it starts and sets the permanent one at the end.
+Enable-AutoLogon -Password $Password -LogonCount 3
+$Password = $null
 
 Write-Section "Rebooting into Phase 2 in 10 seconds..."
 Stop-WinDotsLog

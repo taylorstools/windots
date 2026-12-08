@@ -1180,10 +1180,10 @@ function Protect-WinDotsAccountPassword {
         startnet.cmd writes the password typed in WinPE to
         ProgramData\WinDots\Account\Password.txt, in plain text, because
         batch has nothing else. The first post-install step calls this to
-        encrypt it with DPAPI for the signed-in user (ConvertFrom-SecureString)
-        into Password.dat and delete Password.txt. Get-WinDotsAccountPassword
-        reads it back in later phases; the last phase sets it as the account
-        password and the BitLocker PIN, then deletes it.
+        encrypt it into Password.dat (Save-WinDotsAccountPassword) and delete
+        Password.txt. Get-WinDotsAccountPassword reads it back: the end of
+        Phase 1 sets it as the account password, and Phase 2 uses it as the
+        BitLocker PIN and for auto sign-in, then deletes it.
 
         Returns $true when an encrypted password is stored (now or already),
         $false when none was staged.
@@ -1206,9 +1206,7 @@ function Protect-WinDotsAccountPassword {
             $Plain = [System.IO.File]::ReadAllText($PlainPath, [System.Text.Encoding]::GetEncoding(437)).TrimEnd("`r", "`n")
 
             if ($Plain) {
-                ConvertTo-SecureString -String $Plain -AsPlainText -Force |
-                    ConvertFrom-SecureString |
-                    Set-Content -LiteralPath $SecurePath -Encoding ASCII -ErrorAction Stop
+                Save-WinDotsAccountPassword -Password (ConvertTo-SecureString -String $Plain -AsPlainText -Force)
             }
         }
         finally {
@@ -1226,10 +1224,12 @@ function Get-WinDotsAccountPassword {
         Returns the stored account password as a SecureString, or $null.
 
     .DESCRIPTION
-        Reads ProgramData\WinDots\Account\Password.dat, encrypted by
-        Protect-WinDotsAccountPassword for the same user. DPAPI's user key is
-        protected by the account password, so read this before the password
-        is set, never after.
+        Reads ProgramData\WinDots\Account\Password.dat, written by
+        Save-WinDotsAccountPassword for this PC, so it can be read before and
+        after the password is set. An older ISO's bootstrap encrypted it for
+        the signed-in user instead, which can only be read before the password
+        is set (DPAPI's user key changes with it); Phase 1 reads it then and
+        stores it again for the PC.
 
     .EXAMPLE
         $Password = Get-WinDotsAccountPassword
@@ -1245,13 +1245,109 @@ function Get-WinDotsAccountPassword {
     }
 
     try {
-        Get-Content -LiteralPath $SecurePath -Raw -ErrorAction Stop |
-            ForEach-Object { $_.Trim() } |
-            ConvertTo-SecureString -ErrorAction Stop
+        $Stored = (Get-Content -LiteralPath $SecurePath -Raw -ErrorAction Stop).Trim()
+
+        if ($Stored.StartsWith("machine:")) {
+            Add-Type -AssemblyName System.Security
+            $Bytes = [System.Security.Cryptography.ProtectedData]::Unprotect(
+                [Convert]::FromBase64String($Stored.Substring(8)), $null,
+                [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+
+            try {
+                ConvertTo-SecureString -String ([System.Text.Encoding]::UTF8.GetString($Bytes)) -AsPlainText -Force
+            }
+            finally {
+                [Array]::Clear($Bytes, 0, $Bytes.Length)
+            }
+        }
+        else {
+            ConvertTo-SecureString -String $Stored -ErrorAction Stop
+        }
     }
     catch {
         Show-Error "Could not read the stored account password." -ErrorRecord $_
         return $null
+    }
+}
+
+function Save-WinDotsAccountPassword {
+    <#
+    .SYNOPSIS
+        Stores the account password, encrypted, in ProgramData\WinDots\Account\Password.dat.
+
+    .DESCRIPTION
+        Encrypted with DPAPI for this PC, not for the user: the user's DPAPI
+        key changes when the password is set at the end of Phase 1, and Phase 2
+        still needs the password for the BitLocker PIN and auto sign-in. Any
+        administrator on this PC could decrypt it, but the folder only lets
+        SYSTEM and Administrators in, and Phase 2 deletes it at the end.
+
+    .EXAMPLE
+        Save-WinDotsAccountPassword -Password $Password
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [securestring]$Password
+    )
+
+    Add-Type -AssemblyName System.Security
+
+    $Folder = New-Folder -Path (Join-Path (Get-WinDotsRoot) "Account")
+    $BSTR   = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Password)
+    $Bytes  = $null
+
+    try {
+        $Bytes     = [System.Text.Encoding]::UTF8.GetBytes([Runtime.InteropServices.Marshal]::PtrToStringBSTR($BSTR))
+        $Protected = [System.Security.Cryptography.ProtectedData]::Protect($Bytes, $null,
+            [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+
+        Set-Content -LiteralPath (Join-Path $Folder "Password.dat") -Value ("machine:" + [Convert]::ToBase64String($Protected)) `
+            -Encoding ASCII -ErrorAction Stop
+    }
+    finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($BSTR)
+
+        if ($Bytes) {
+            [Array]::Clear($Bytes, 0, $Bytes.Length)
+        }
+    }
+}
+
+function Read-WinDotsAccountPassword {
+    <#
+    .SYNOPSIS
+        Asks for the account password (and BitLocker PIN), typed twice, when none was staged.
+
+    .EXAMPLE
+        $Password = Read-WinDotsAccountPassword
+    #>
+    [CmdletBinding()]
+    [OutputType([securestring])]
+    param()
+
+    while ($true) {
+        $First  = Read-Host -Prompt "Password for $env:USERNAME (also the BitLocker PIN, 4-20 characters)" -AsSecureString
+        $Second = Read-Host -Prompt "Type it again" -AsSecureString
+
+        $FirstPlain  = [System.Net.NetworkCredential]::new("", $First).Password
+        $SecondPlain = [System.Net.NetworkCredential]::new("", $Second).Password
+
+        try {
+            if ($FirstPlain -ne $SecondPlain) {
+                Write-Step "The passwords do not match." -TextColor Yellow
+            }
+            elseif ($FirstPlain.Length -lt 4 -or $FirstPlain.Length -gt 20) {
+                Write-Step "4-20 characters." -TextColor Yellow
+            }
+            else {
+                return $First
+            }
+        }
+        finally {
+            $FirstPlain  = $null
+            $SecondPlain = $null
+        }
     }
 }
 

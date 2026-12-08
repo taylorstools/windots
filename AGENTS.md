@@ -52,25 +52,27 @@ WinPE boots
      Register-WinDotsPhase -Phase 1 -StartNow
   -> "\WinDots\WinDots Post-Install" logon task -> Start-WinDotsPhase              Phase 1
      ProgramData\WinDots\Invoke-Bootstrap.ps1 (baked in, offline-capable): locks the
-     folder down, DPAPI-encrypts the staged password (Password.dat), drivers (folder
+     folder down, DPAPI-encrypts the staged password for the PC (Password.dat), drivers (folder
      picker + pnputil), Internet check (if offline, asks for Ethernet or Wi-Fi from the
      taskbar and carries on once online), Update-WinDotsModule, then Invoke-GitHubScript postinstall/Start-Phase1.ps1 (same
      scope): WinDots.reg again (main's current copy), Windows activation, running-OS
-     settings, tasks, shortcuts; Register-WinDotsPhase -Phase 2,
-     Enable-AutoLogon -LogonCount 3 (blank password), reboot
+     settings, tasks, shortcuts; the account password (the NAS task signs in with it),
+     Register-WinDotsPhase -Phase 2, Enable-AutoLogon -LogonCount 3 with the password, reboot
   -> same task -> ProgramData\WinDots\Start-Phase2.ps1                           Phase 2
-     winget apps, AutoHotkey script, topgrade task, NVCleanstall; then at the very end:
-     BitLocker TPM+PIN (PIN = password), encrypting at once, and the recovery key on screen
-     only (Enter to go on), the account password (the NAS signs in with it too), permanent
-     Enable-AutoLogon with the password, Unregister-WinDotsPhase, delete the stored password
-     and phase scripts, wait for encryption to finish, reboot by itself
+     winget apps (MinGit among them), AutoHotkey script, topgrade task, NVCleanstall; then
+     at the very end: BitLocker TPM+PIN (PIN = password), encrypting at once, and the
+     recovery key on screen only (Enter to go on), permanent Enable-AutoLogon with the
+     password, Unregister-WinDotsPhase, delete the stored password and phase scripts, wait
+     for encryption to finish, reboot by itself
 ```
 
 - One logon task points at whichever phase runs next; a phase that fails leaves it in
   place, so signing in again reruns that phase. Keep phases safe to rerun.
-- The password is only set at the very end. Read `Password.dat` before `Set-LocalUser`:
-  DPAPI's user key changes with the password. Anything else DPAPI-protected (Credential
-  Manager entries) must be saved after the password is set.
+- The password is set at the end of Phase 1. `Password.dat` is encrypted with DPAPI for
+  the PC (`Save-WinDotsAccountPassword`), not the user, because the user's DPAPI key
+  changes when the password is set and Phase 2 still needs it. Anything else that is
+  DPAPI-protected for the user (Credential Manager entries) must be saved after the
+  password is set, so in Phase 2.
 - Never print the password or the BitLocker recovery key through `Write-Host`: transcripts
   capture it. The key goes to the console with `[Console]::WriteLine`.
 

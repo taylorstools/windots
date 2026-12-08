@@ -15,12 +15,11 @@
     - a task that keeps removing the desktop shortcuts installers add (logon + every 30 min),
     - NVCleanstall, run without installing it, when an NVIDIA GPU is present (interactive).
 
-    Then, at the very end, with the password typed in WinPE (or asked for here when none
-    was staged):
+    Then, at the very end, with the account password Phase 1 set (asked for here, and set
+    again, only when its stored copy is gone):
     - BitLocker on the system drive: XTS-AES 256, full drive, TPM+PIN with the password as
       the PIN, plus a recovery password, which is shown on screen once and stays there.
       Encryption starts at once (no hardware test reboot),
-    - the account password (also what the NAS drive signs in with),
     - permanent auto sign-in with the password (BitLocker's PIN is the real gate),
     - the post-install task, the stored password and the phase scripts are removed,
     - once the drive is fully encrypted (or straight away without BitLocker), it reboots
@@ -300,41 +299,6 @@ function Install-NvidiaDriver {
     Remove-Path -Path $Download
 }
 
-function Read-AccountPassword {
-    <#
-    .SYNOPSIS
-        Asks for the account password (and BitLocker PIN) when none was staged from WinPE.
-    #>
-    [CmdletBinding()]
-    [OutputType([securestring])]
-    param()
-
-    Write-Section "No account password was staged from WinPE."
-
-    while ($true) {
-        $First  = Read-Host -Prompt "Password for $env:USERNAME (also the BitLocker PIN, 4-20 characters)" -AsSecureString
-        $Second = Read-Host -Prompt "Type it again" -AsSecureString
-
-        $FirstPlain  = [System.Net.NetworkCredential]::new("", $First).Password
-        $SecondPlain = [System.Net.NetworkCredential]::new("", $Second).Password
-
-        try {
-            if ($FirstPlain -ne $SecondPlain) {
-                Write-Step "The passwords do not match." -TextColor Yellow
-            }
-            elseif ($FirstPlain.Length -lt 4 -or $FirstPlain.Length -gt 20) {
-                Write-Step "4-20 characters." -TextColor Yellow
-            }
-            else {
-                return $First
-            }
-        }
-        finally {
-            $FirstPlain  = $null
-            $SecondPlain = $null
-        }
-    }
-}
 
 function Enable-SystemDriveBitLocker {
     <#
@@ -555,6 +519,8 @@ $Apps = @(
     [pscustomobject]@{ Id = "AutoHotkey.AutoHotkey";   ExtraArgs = @("--scope", "machine") }
     [pscustomobject]@{ Id = "OBSProject.OBSStudio";    ExtraArgs = @("--scope", "machine") }
     [pscustomobject]@{ Id = "topgrade-rs.topgrade";    ExtraArgs = @("--scope", "machine") }
+    # Minimal Git: git.exe and Git Credential Manager, no Git Bash, GUI or Explorer menu
+    [pscustomobject]@{ Id = "Git.MinGit";              ExtraArgs = @("--scope", "machine") }
     # Per-user: its only all-users installer is an MSIX, which winget can't install for all
     # users ("Device wide install for msix type is not supported in packaged context")
     [pscustomobject]@{ Id = "Anthropic.Claude";        ExtraArgs = @("--scope", "user") }
@@ -585,11 +551,15 @@ $Failed = @($Results | Where-Object Status -eq "Failed")
 
 Write-Heading "Account and BitLocker"
 
-# Read before the password is set: DPAPI's user key changes with it
+# Phase 1 set it; its stored copy is encrypted for this PC, so it can still be read
 $Password = Get-WinDotsAccountPassword
 
 if (-not $Password) {
-    $Password = Read-AccountPassword
+    # Set again, so the PIN, the password and auto sign-in all match
+    Write-Section "The stored account password is gone. Type the password you want for $env:USERNAME."
+    $Password = Read-WinDotsAccountPassword
+    Set-LocalUser -Name $env:USERNAME -Password $Password
+    Write-Step "Password set." -TextColor Green
 }
 
 Write-Section "Turning on BitLocker (TPM+PIN, PIN = your password)..."
@@ -606,10 +576,6 @@ catch {
 if ($RecoveryProtectors) {
     Show-RecoveryPassword -Protector $RecoveryProtectors
 }
-
-Write-Section "Setting the password for $env:USERNAME..."
-Set-LocalUser -Name $env:USERNAME -Password $Password
-Write-Step "Password set." -TextColor Green
 
 Write-Section "Turning on automatic sign-in..."
 Enable-AutoLogon -Password $Password
