@@ -1604,7 +1604,6 @@ namespace WinDots
         }
 
         [WinDots.KeepAwake]::Enable("WinDots post-install in progress")
-        Write-Step "The screen stays on and the PC awake until this phase ends."
     }
     catch {
         Write-Step "Could not keep the PC awake, so the screen may turn off or lock: $($_.Exception.Message)" -TextColor Yellow

@@ -655,7 +655,7 @@ if ($Answer -eq "Y") {
 }
 ```
 - Asks once. `/subdirs` picks up every INF under the chosen folder, so put everything for the machine (harvested drivers, an Intel Wi-Fi ZIP, etc.) under one parent folder.
-- `pnputil` exit codes: 0 = installed, 3010 = installed, reboot needed; anything else, check the output (some builds return 259 when nothing in the folder matched this hardware).
+- `pnputil` exit codes: 0 = installed, 3010 = installed, reboot needed, 259 = no matching device or a newer driver already in use. On a whole folder (`/subdirs`) it returns one code for everything, and can return 259 even when packages installed (seen on a real install, Dec 2026). So `Invoke-Bootstrap.ps1` now adds one INF at a time (Microsoft's advice for usable exit codes), counts installed / not needed / failed, and lists the devices still without a driver (`Win32_PnPEntity` `ConfigManagerErrorCode` 28).
 - `/add-driver` also stages INFs that don't match any device into the driver store, so point it at a per-model folder, not a folder of every model's drivers.
 - `powershell.exe` 5.1 runs STA by default, which `FolderBrowserDialog` needs. Worth adding as `Get-FolderPicker` in `WinDots.psm1` next to `Get-FilePicker`.
 - **Why first logon and not WinPE:** Setup's WinPE has no PowerShell/.NET (so no folder picker without adding ADK optional components to `boot.wim`), and in full Windows `pnputil /install` installs drivers immediately, so Wi-Fi works right after.
