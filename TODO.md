@@ -229,6 +229,7 @@ SYSTEM hive (needs `Windows\System32\Config\SYSTEM` loaded; use `ControlSet001`)
 - Auto folder type discovery off: `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell` `FolderType` (REG_SZ) = `NotSpecified`. Lives in UsrClass.dat, which doesn't exist offline, so it has to be set per user after logon. Noticeably faster Explorer on large folders. (Atlas, ReviOS)
 - Fallback if the offline ReserveManager value isn't set: `DISM /Online /Set-ReservedStorageState /State:Disabled`.
 - Hibernation fallback / cleanup: `powercfg /hibernate off` (deletes `hiberfil.sys` if it exists).
+- Power modes (done in Phase 1, Dec 2026): Balanced plan (`powercfg /setactive SCHEME_BALANCED`; overlays only apply under it), Best performance plugged in, Balanced on battery. `HKLM\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes` `ActiveOverlayAcPowerScheme` = `ded574b5-45a0-4f42-8737-46345c09c238`, `ActiveOverlayDcPowerScheme` = `00000000-0000-0000-0000-000000000000` (REG_SZ; Best power efficiency is `961cc777-2547-4f9d-8174-7d86181b8a7a`). Only SYSTEM may write that key and powercfg has no switch for it, so a one-time SYSTEM task runs `reg add`. **To verify on a laptop:** Settings > System > Power shows the two modes after the reboot, and they survive further reboots.
 - **PowerShell remoting (required).** Rework of the old `Enable-PSRemoting.bat`:
   ```powershell
   # Listener, WinRM service (automatic), firewall rule; also sets LocalAccountTokenFilterPolicy on client SKUs

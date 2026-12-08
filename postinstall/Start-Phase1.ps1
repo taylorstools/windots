@@ -16,8 +16,9 @@
     - Windows activation (falling back to the firmware's key),
     - the recovery partition Setup adds (and any WinRE leftovers), with C:\ taking its space,
     - services, scheduled tasks and power settings (telemetry tasks off, reserved storage
-      and hibernation off, no network in Modern Standby on battery, the screen dimming at
-      6:45 and turning off at 7 minutes, and after 2 minutes on the lock screen),
+      and hibernation off, the Balanced plan with the Best performance power mode plugged
+      in and Balanced on battery, no network in Modern Standby on battery, the screen
+      dimming at 6:45 and turning off at 7 minutes, and after 2 minutes on the lock screen),
     - per-user values that live in UsrClass.dat (no automatic folder type discovery),
     - PowerShell remoting, with RDP and WinRM firewall rules scoped to the local subnet,
     - the Terminal (Admin) and PowerShell ISE (Admin) tasks and shortcuts, Boot to NixOS
@@ -512,6 +513,14 @@ if ($LASTEXITCODE -ne 0) {
     Write-Step "powercfg /hibernate off exited with $LASTEXITCODE." -TextColor Yellow
 }
 
+# Power modes only exist under the Balanced plan, which a new install uses already; the
+# settings below go into whichever plan is active
+& powercfg.exe /setactive SCHEME_BALANCED
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Step "powercfg /setactive SCHEME_BALANCED exited with $LASTEXITCODE." -TextColor Yellow
+}
+
 # No network connection in Modern Standby on battery (sleep wake-ups and drain). A no-op on
 # PCs without Modern Standby; the AC value is left alone.
 & {
@@ -544,6 +553,50 @@ foreach ($Setting in $ScreenTimeouts.Keys) {
 }
 
 & powercfg.exe /setactive SCHEME_CURRENT
+
+Write-Section "Setting the power modes..."
+
+# Settings > System > Power > Power mode: Best performance plugged in, Balanced on battery.
+# powercfg can't set these and only SYSTEM may write the values, so a one-time task writes
+# them. They take effect at the reboot that ends this phase.
+$PowerSchemesKey = "HKLM\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes"
+$PowerModes = [ordered]@{
+    ActiveOverlayAcPowerScheme = "ded574b5-45a0-4f42-8737-46345c09c238"  # Best performance
+    ActiveOverlayDcPowerScheme = "00000000-0000-0000-0000-000000000000"  # Balanced
+}
+
+try {
+    $PowerModeTask = @{
+        TaskPath  = "\WinDots\"
+        TaskName  = "Set Power Modes"
+        Action    = $PowerModes.Keys | ForEach-Object {
+                        New-ScheduledTaskAction -Execute "reg.exe" `
+                                                -Argument "add `"$PowerSchemesKey`" /v $_ /t REG_SZ /d $($PowerModes[$_]) /f"
+                    }
+        Principal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+        Settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    }
+    Register-ScheduledTask @PowerModeTask -Force | Out-Null
+    Start-ScheduledTask -TaskPath "\WinDots\" -TaskName "Set Power Modes"
+
+    # Wait for the values rather than the task state, which can still read Ready at first
+    $Deadline = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 500
+        $Current = Get-ItemProperty -Path "Registry::$PowerSchemesKey"
+        $Missed = @($PowerModes.Keys | Where-Object { $Current.$_ -ne $PowerModes[$_] })
+    } while ($Missed -and (Get-Date) -lt $Deadline)
+
+    if ($Missed) {
+        Write-Step "Could not set $($Missed -join ', ')." -TextColor Yellow
+    }
+}
+catch {
+    Write-Step "Could not set the power modes: $($_.Exception.Message)" -TextColor Yellow
+}
+finally {
+    Unregister-ScheduledTask -TaskPath "\WinDots\" -TaskName "Set Power Modes" -Confirm:$false -ErrorAction SilentlyContinue
+}
 
 #endregion Storage and power
 

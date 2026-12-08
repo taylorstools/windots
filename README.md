@@ -73,7 +73,7 @@ Runs by itself after Setup, in a Windows Terminal window, signing in automatical
 **Phase 1** (the bootstrap is baked into the image, because it runs before there is a network):
 - Offers to install drivers from a folder you pick (this model's harvested drivers; see `tools/Export-Drivers.ps1`).
 - Checks for an Internet connection. If there is none, it asks you to plug in Ethernet or pick a Wi-Fi network from the taskbar, and carries on by itself once the PC is online.
-- Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), then applies the system settings, scheduled tasks and shortcuts that need the running OS, sets your password (so the NAS drive can sign in from Phase 2 on) and reboots, signing in automatically with it.
+- Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), then applies the system settings (among them the Best performance power mode plugged in and Balanced on battery), scheduled tasks and shortcuts that need the running OS, sets your password (so the NAS drive can sign in from Phase 2 on) and reboots, signing in automatically with it.
 
 **Phase 2**:
 - Installs the apps with winget (including MinGit, a minimal Git: `git` on the PATH, no Git Bash or Explorer menu), the AutoHotkey startup script, topgrade and its task, and NVCleanstall if there is an NVIDIA GPU (interactive).
@@ -108,5 +108,5 @@ The BitLocker PIN does not change with it. To change the PIN: `manage-bde -chang
 
 ## Tools
 
-- `tools/Export-Drivers.ps1`: exports a fully-driven PC's third-party drivers to `<DriverRoot>\<Model>`.
+- `tools/Export-Drivers.ps1`: exports a fully-driven PC's third-party drivers to `<DriverRoot>\<Model>\<Class>\<INF name>`, creating the folders. Run it elevated.
 - `tools/Remove-SupersededDrivers.ps1`: deletes older versions of driver packages (`-WhatIf` to preview).
