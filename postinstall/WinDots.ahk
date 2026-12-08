@@ -24,6 +24,19 @@ DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
 CoordMode("Mouse", "Screen")
 CoordMode("Pixel", "Screen")
 
+; Notifications (Win+K's) say they're from System, with the Windows logo, not AutoHotkey:
+; Windows files a tray notification under its process's app ID and shows the name and icon
+; registered for that ID. Invoke-Topgrade.ps1 sends its failure notifications under the same
+; ID. The tray icon was added before this ran, so it's added again under the new ID.
+NotificationKey := "HKCU\Software\Classes\AppUserModelId\WinDots"
+NotificationIcon := A_WinDir "\System32\@WLOGO_96x96.png"
+RegWrite("System", "REG_SZ", NotificationKey, "DisplayName")
+if FileExist(NotificationIcon)
+    RegWrite(NotificationIcon, "REG_SZ", NotificationKey, "IconUri")
+DllCall("shell32\SetCurrentProcessExplicitAppUserModelID", "WStr", "WinDots")
+A_IconHidden := true
+A_IconHidden := false
+
 TerminalWindows := "ahk_class CASCADIA_HOSTING_WINDOW_CLASS ahk_exe WindowsTerminal.exe"
 Picking := false
 Picker := 0
@@ -277,7 +290,7 @@ ToggleStayAwake() {
     DllCall("SetThreadExecutionState", "UInt", StayAwake ? 0x80000003 : 0x80000000, "UInt")
     SetTimer(NudgeIdleTime, StayAwake ? 30000 : 0)
 
-    TrayTip(StayAwake ? "PC will now stay awake" : "PC will now dim, lock and sleep", "WinDots", "Iconi Mute")
+    TrayTip(StayAwake ? "PC will now stay awake" : "PC will now dim, lock and sleep", "Power", "Mute")
 }
 
 NudgeIdleTime() {

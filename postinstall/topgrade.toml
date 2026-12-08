@@ -10,3 +10,6 @@
 disable = ["system", "winget"]
 assume_yes = true
 no_retry = true
+# No notification of its own at the end of a run (topgrade 17.3.0 and later):
+# Invoke-Topgrade.ps1 sends one when the run fails, under the same name as WinDots' others
+notify_end = "never"
