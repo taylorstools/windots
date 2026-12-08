@@ -794,6 +794,8 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 **Decide:**
 - UAC level: Windows' default (`ConsentPromptBehaviorAdmin` = 5, prompt for apps, secure desktop) is what you get once the `New-WinDotsISO.ps1` change is removed. Hardentools goes further with "Always notify" (= 2, also prompts for Windows settings changes). Default is probably the right balance with the Terminal (Admin) task and sudo around.
 
+**Decided (Dec 2026):** downloads aren't marked with the mark of the web (`HKCU\...\Policies\Attachments` `SaveZoneInformation` = 1, in `iso/WinDots.reg`), so there's no "Open File - Security Warning". With SmartScreen, Smart App Control, Defender and Office gone, the mark mostly fed that prompt (clicked through by habit) and `RemoteSigned`, which `Unblock-File` gets around anyway. The narrower option, `Policies\Associations` `LowRiskFileTypes` = `.exe;.msi` (keeps the mark, skips the prompt for those types), was not taken.
+
 **Not taken:** blocking `powershell.exe`/`cmd.exe` from Explorer (you use both), Office macro/OLE/DDE and Acrobat settings (not installed), ASR rules and Defender PUA (Defender removed).
 
 ### From Microsoft 25H2/26H2 baselines, CIS, ASD and the 26H2 AI policies (Dec 2026)

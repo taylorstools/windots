@@ -183,8 +183,11 @@ Windows Registry Editor Version 5.00
 "NoAutorun"=dword:00000001
 
 ; --- PowerShell execution policy RemoteSigned for this machine (Set-ExecutionPolicy -Scope
-;     LocalMachine writes the same values): local scripts run, downloaded ones need a
-;     signature or Unblock-File. 64-bit and 32-bit Windows PowerShell keep their own. ---
+;     LocalMachine writes the same values): local scripts run, marked downloads need a
+;     signature or Unblock-File. SaveZoneInformation below stops downloads being marked, so
+;     in practice only files that already carry a mark (brought from another PC, or
+;     extracted from a marked archive) are checked. 64-bit and 32-bit Windows PowerShell
+;     keep their own. ---
 [HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PowerShell\1\ShellIds\Microsoft.PowerShell]
 "ExecutionPolicy"="RemoteSigned"
 
@@ -406,6 +409,11 @@ Windows Registry Editor Version 5.00
 
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer]
 "NoLowDiskSpaceChecks"=dword:00000001
+
+; Downloads aren't marked as from the Internet (no Zone.Identifier), so they open without the
+; "Open File - Security Warning". Files marked before this keep the mark (Unblock-File).
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Attachments]
+"SaveZoneInformation"=dword:00000001
 
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers]
 "DisableAutoplay"=dword:00000001
