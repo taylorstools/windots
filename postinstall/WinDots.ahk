@@ -197,79 +197,91 @@ StopColorPicker(Copy) {
 
 ;region Night light
 
-; Night light has no API; its state is a CloudStore blob. The bytes 02 01 straight after
-; the inner "43 42 01 00" header mean on, and the byte before that header is the inner
-; length. The varint after "2A 06" near the start is when it last changed, in Unix
-; seconds; it has to move forward for Windows to apply the change.
+; Night light has no API; its state is a CloudStore value that Windows applies when it
+; changes. Build 26300 writes it like this (older builds marked on with 02 01, which these
+; builds reject, after which Windows drops its CloudStore copy until Settings rebuilds it):
+;   43 42 01 00 0A 02 01 00 2A 06 <changed, Unix seconds> 2A 2B 0E <inner length>
+;   [43 42 01 00 (10 00 = on) D0 0A 02 C6 14 <changed, FILETIME> 00] 00 00 00
+; The times are varints. The whole value is rewritten, as Settings does. The settings value
+; (strength, schedule) gets a new change time too, as when its strength is changed: a
+; registry-only tool that worked on this build wrote both.
+; The registry copy can lag behind the screen; when it does, a second press does it.
 ToggleNightLight() {
-    static Key := "HKCU\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate"
+    static Key := "HKCU\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction."
+    static StateKey := Key "bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate"
+    static SettingsKey := Key "settings\windows.data.bluelightreduction.settings"
 
     try {
-        Hex := RegRead(Key, "Data")
+        State := HexToBytes(RegRead(StateKey, "Data"))
     }
     catch {
-        ShowTip("Night light has no state yet. Turn it on once in Settings > Display.")
+        ShowTip("Night light isn't set up yet. Turn it on and off once in Settings > Display.")
         return
     }
 
+    ; On: 10 00 straight after the inner "43 42 01 00" header, which follows "2A 2B 0E" and
+    ; the inner length byte
+    IsOn := false
+    Loop State.Length - 9 {
+        if (State[A_Index] = 0x2A && State[A_Index + 1] = 0x2B && State[A_Index + 2] = 0x0E) {
+            IsOn := (State[A_Index + 4] = 0x43 && State[A_Index + 8] = 0x10 && State[A_Index + 9] = 0x00)
+            break
+        }
+    }
+
+    Seconds := DateDiff(A_NowUTC, "19700101000000", "Seconds")
+    FileTime := Seconds * 10000000 + 116444736000000000
+
+    Inner := [0x43, 0x42, 0x01, 0x00]
+    if !IsOn
+        Inner.Push(0x10, 0x00)
+    Inner.Push(0xD0, 0x0A, 0x02, 0xC6, 0x14, ToVarint(FileTime)*)
+    Inner.Push(0x00)
+
+    State := [0x43, 0x42, 0x01, 0x00, 0x0A, 0x02, 0x01, 0x00, 0x2A, 0x06, ToVarint(Seconds)*]
+    State.Push(0x2A, 0x2B, 0x0E, Inner.Length, Inner*)
+    State.Push(0x00, 0x00, 0x00)
+
+    ; The settings value starts with the same header: its change time follows "2A 06" at byte 9
+    try {
+        Settings := HexToBytes(RegRead(SettingsKey, "Data"))
+        if (Settings.Length > 11 && Settings[9] = 0x2A && Settings[10] = 0x06) {
+            StampLength := 1
+            while (Settings[10 + StampLength] >= 0x80)
+                StampLength++
+            Settings.RemoveAt(11, StampLength)
+            Settings.InsertAt(11, ToVarint(Seconds)*)
+            RegWrite(BytesToHex(Settings), "REG_BINARY", SettingsKey, "Data")
+        }
+    }
+
+    RegWrite(BytesToHex(State), "REG_BINARY", StateKey, "Data")
+    ShowTip("Night light " (IsOn ? "off" : "on"))
+}
+
+HexToBytes(Hex) {
     Bytes := []
     Loop StrLen(Hex) // 2
         Bytes.Push(Integer("0x" SubStr(Hex, A_Index * 2 - 1, 2)))
+    return Bytes
+}
 
-    ; The inner length byte follows "2A 2B 0E"
-    LengthAt := 0
-    Loop Bytes.Length - 7 {
-        if (Bytes[A_Index] = 0x2A && Bytes[A_Index + 1] = 0x2B && Bytes[A_Index + 2] = 0x0E) {
-            LengthAt := A_Index + 3
-            break
-        }
-    }
-
-    if (!LengthAt || Bytes[LengthAt + 1] != 0x43 || Bytes[LengthAt + 2] != 0x42) {
-        ShowTip("Night light's state isn't in the expected format; nothing changed.")
-        return
-    }
-
-    FlagAt := LengthAt + 5
-    IsOn := (FlagAt < Bytes.Length && Bytes[FlagAt] = 0x02 && Bytes[FlagAt + 1] = 0x01)
-
-    if IsOn {
-        Bytes.RemoveAt(FlagAt, 2)
-        Bytes[LengthAt] -= 2
-    }
-    else {
-        Bytes.InsertAt(FlagAt, 0x02, 0x01)
-        Bytes[LengthAt] += 2
-    }
-
-    ; Replace the change time (before the inner part, so LengthAt is used up by now)
-    Loop LengthAt - 3 {
-        if (Bytes[A_Index] = 0x2A && Bytes[A_Index + 1] = 0x06) {
-            StampAt := A_Index + 2
-            StampLength := 1
-            while (Bytes[StampAt + StampLength - 1] >= 0x80)
-                StampLength++
-
-            Seconds := DateDiff(A_NowUTC, "19700101000000", "Seconds")
-            Stamp := []
-            while (Seconds >= 0x80) {
-                Stamp.Push((Seconds & 0x7F) | 0x80)
-                Seconds >>= 7
-            }
-            Stamp.Push(Seconds)
-
-            Bytes.RemoveAt(StampAt, StampLength)
-            Bytes.InsertAt(StampAt, Stamp*)
-            break
-        }
-    }
-
+BytesToHex(Bytes) {
     Hex := ""
     for Byte in Bytes
         Hex .= Format("{:02X}", Byte)
+    return Hex
+}
 
-    RegWrite(Hex, "REG_BINARY", Key, "Data")
-    ShowTip("Night light " (IsOn ? "off" : "on"))
+; Little-endian base-128: 7 bits a byte, high bit set on every byte but the last
+ToVarint(Number) {
+    Bytes := []
+    while (Number >= 0x80) {
+        Bytes.Push((Number & 0x7F) | 0x80)
+        Number >>= 7
+    }
+    Bytes.Push(Number)
+    return Bytes
 }
 
 ;endregion Night light
