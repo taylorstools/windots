@@ -229,7 +229,11 @@ ToggleNightLight() {
         }
     }
 
+    ; Windows ignores a change whose time isn't later than the last one's, so a second press
+    ; within the same second would do nothing
     Seconds := DateDiff(A_NowUTC, "19700101000000", "Seconds")
+    if (State.Length > 11 && State[9] = 0x2A && State[10] = 0x06)
+        Seconds := Max(Seconds, FromVarint(State, 11) + 1)
     FileTime := Seconds * 10000000 + 116444736000000000
 
     Inner := [0x43, 0x42, 0x01, 0x00]
@@ -282,6 +286,19 @@ ToVarint(Number) {
     }
     Bytes.Push(Number)
     return Bytes
+}
+
+FromVarint(Bytes, Start) {
+    Number := 0
+    Shift := 0
+    Loop Bytes.Length - Start + 1 {
+        Byte := Bytes[Start + A_Index - 1]
+        Number |= (Byte & 0x7F) << Shift
+        if (Byte < 0x80)
+            break
+        Shift += 7
+    }
+    return Number
 }
 
 ;endregion Night light
