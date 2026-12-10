@@ -13,7 +13,8 @@
     In order, it:
     - locks ProgramData\WinDots down to SYSTEM and Administrators,
     - encrypts the account password startnet.cmd staged in plain text and deletes it,
-    - offers to install drivers from a folder (pnputil), so Wi-Fi and Ethernet work,
+    - offers to install drivers from a folder (pnputil), so Wi-Fi and Ethernet work: drivers
+      and extensions only, the software components wait for Start-Phase1.ps1's allowlist,
     - checks for an Internet connection and, if there is none, asks for one (Ethernet or
       Wi-Fi from the taskbar) and carries on by itself once the PC is online,
     - updates WinDots.psm1 from GitHub and runs postinstall/Start-Phase1.ps1 in this scope.
@@ -30,7 +31,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-07
+    Last Updated: 2026-12-09
 
     Logs to ProgramData\WinDots\Logs\Phase1 <time>.log. Requires Windows PowerShell 5.1,
     run elevated.
@@ -80,6 +81,12 @@ function Install-DriverFolder {
         installed. On a PC with an NVIDIA GPU, Phase 2 installs its driver with NVCleanstall,
         so the folder's NVIDIA drivers (Test-NvidiaDriverInf) are skipped. Ends with a count
         and the devices still without a driver.
+
+        Only drivers and extensions are installed here. Software components (the vendors'
+        services and apps) are left to Start-Phase1.ps1, which installs the few on its
+        allowlist, and tools/Install-DriverSoftware.ps1 adds others by hand; the folder is
+        saved to ProgramData\WinDots\DriverFolder.txt for both. HP's customization extension,
+        which only exists to get HP's apps installed, is skipped too.
     #>
     [CmdletBinding()]
     param()
@@ -98,7 +105,20 @@ function Install-DriverFolder {
         return
     }
 
+    Set-Content -LiteralPath (Join-Path (Get-WinDotsRoot) "DriverFolder.txt") -Value $Folder -Encoding UTF8
+
     $Infs = @(Get-ChildItem -LiteralPath $Folder -Filter "*.inf" -File -Recurse -ErrorAction SilentlyContinue)
+
+    $Software = @(
+        $Infs | Where-Object {
+            $_.Name -in @("hpcustomcapext.inf") -or (Get-InfClass -Path $_.FullName) -eq "SoftwareComponent"
+        }
+    )
+
+    if ($Software) {
+        Write-Step "$($Software.Count) software components (vendor services and apps) are left for Phase 1's allowlist."
+        $Infs = @($Infs | Where-Object { $_.FullName -notin $Software.FullName })
+    }
 
     if (Get-NvidiaGpu) {
         $Nvidia = @($Infs | Where-Object { Test-NvidiaDriverInf -Path $_.FullName })
@@ -139,8 +159,12 @@ function Install-DriverFolder {
         Write-Step "Some finish installing at the reboot at the end of this phase."
     }
 
-    # Problem code 28: the drivers for this device are not installed
-    $NoDriver = @(Get-CimInstance -ClassName Win32_PnPEntity -Filter "ConfigManagerErrorCode = 28")
+    # Problem code 28: the drivers for this device are not installed. Software components
+    # (SWD\DRIVERENUM) left out on purpose don't count.
+    $NoDriver = @(
+        Get-CimInstance -ClassName Win32_PnPEntity -Filter "ConfigManagerErrorCode = 28" |
+            Where-Object { $_.PNPDeviceID -notlike "SWD\DRIVERENUM\*" }
+    )
 
     if ($NoDriver) {
         Write-Step "Still without a driver:" -TextColor Yellow

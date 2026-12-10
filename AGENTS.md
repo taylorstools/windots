@@ -53,9 +53,11 @@ WinPE boots
   -> "\WinDots\WinDots Post-Install" logon task -> Start-WinDotsPhase              Phase 1
      ProgramData\WinDots\Invoke-Bootstrap.ps1 (baked in, offline-capable): locks the
      folder down, DPAPI-encrypts the staged password for the PC (Password.dat), drivers (folder
-     picker + pnputil), Internet check (if offline, asks for Ethernet or Wi-Fi from the
+     picker + pnputil; drivers and extensions only, no SoftwareComponent INFs; the folder is
+     saved to DriverFolder.txt), Internet check (if offline, asks for Ethernet or Wi-Fi from the
      taskbar and carries on once online), Update-WinDotsModule, then Invoke-GitHubScript postinstall/Start-Phase1.ps1 (same
-     scope): WinDots.reg again (main's current copy), Windows activation, running-OS
+     scope): WinDots.reg again (main's current copy), Windows activation, the allowlisted
+     software components from the driver folder and driver services turned off, running-OS
      settings, tasks, shortcuts; the account password (the NAS task signs in with it),
      Register-WinDotsPhase -Phase 2, Enable-AutoLogon -LogonCount 3 with the password, reboot
   -> same task -> ProgramData\WinDots\Start-Phase2.ps1                           Phase 2

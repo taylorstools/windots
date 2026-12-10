@@ -71,9 +71,9 @@ Windows Setup then asks where to install. The account is created without a passw
 Runs by itself after Setup, in a Windows Terminal window, signing in automatically between reboots. Logs go to `C:\ProgramData\WinDots\Logs`.
 
 **Phase 1** (the bootstrap is baked into the image, because it runs before there is a network):
-- Offers to install drivers from a folder you pick (this model's harvested drivers; see `tools/Export-Drivers.ps1`).
+- Offers to install drivers from a folder you pick (this model's harvested drivers; see `tools/Export-Drivers.ps1`): the drivers and their extensions, but not the vendors' software components (services and apps).
 - Checks for an Internet connection. If there is none, it asks you to plug in Ethernet or pick a Wi-Fi network from the taskbar, and carries on by itself once the PC is online.
-- Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), then applies the system settings (among them the Best performance power mode plugged in and Balanced on battery), scheduled tasks and shortcuts that need the running OS, sets your password (so the NAS drive can sign in from Phase 2 on) and reboots, signing in automatically with it.
+- Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), installs the few vendor software components that are worth having (HP's Fn keys, AMD's OpenCL and support components) and turns off the driver services nothing needs (MyASUS's helpers, AMD and HP telemetry), then applies the system settings (among them the Best performance power mode plugged in and Balanced on battery), scheduled tasks and shortcuts that need the running OS, sets your password (so the NAS drive can sign in from Phase 2 on) and reboots, signing in automatically with it.
 
 **Phase 2**:
 - Installs the apps with winget (including MinGit, a minimal Git: `git` on the PATH, no Git Bash or Explorer menu), the AutoHotkey startup script, topgrade and its task, and NVCleanstall if there is an NVIDIA GPU (interactive).
@@ -109,5 +109,6 @@ The BitLocker PIN does not change with it. To change the PIN: `manage-bde -chang
 
 ## Tools
 
-- `tools/Export-Drivers.ps1`: exports a fully-driven PC's third-party drivers to `<DriverRoot>\<Model>\<Class>\<INF name>`, creating the folders. Run it elevated.
+- `tools/Export-Drivers.ps1`: exports every third-party driver package of a fully-driven PC (software components and NVIDIA included) to `<DriverRoot>\<Model>\<Class>\<INF name>`, with a `Drivers.csv` listing each one's devices and services. Run it elevated.
+- `tools/Install-DriverSoftware.ps1`: lists the packages in a driver folder that the PC doesn't have yet (the software components WinDots left out, for example) and installs the ones you pick by number. Defaults to the folder picked during the install. Run it elevated.
 - `tools/Remove-SupersededDrivers.ps1`: deletes older versions of driver packages (`-WhatIf` to preview).

@@ -14,6 +14,9 @@
     what needs the running OS or the signed-in user's real profile:
 
     - Windows activation (falling back to the firmware's key),
+    - the allowlisted vendor software components from the driver folder (HP hotkeys, AMD
+      OpenCL and support components), and driver services nothing needs turned off
+      (MyASUS's helpers, AMD and HP telemetry, and the like),
     - the recovery partition Setup adds (and any WinRE leftovers), with C:\ taking its space,
     - services, scheduled tasks and power settings (telemetry tasks off, reserved storage
       and hibernation off, the Balanced plan with the Best performance power mode plugged
@@ -40,7 +43,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-07
+    Last Updated: 2026-12-09
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -406,6 +409,90 @@ Write-Section "Checking Windows activation..."
 Invoke-WindowsActivation | Out-Null
 
 #endregion Windows activation
+
+#region Driver software
+
+# Invoke-Bootstrap.ps1 installs drivers and extensions only. Of the vendors' software
+# components it leaves in the driver folder, only these are installed: HP's hotkey service
+# (Fn keys, airplane mode switching) and AMD's OpenCL and support components (parts of the
+# graphics driver). tools/Install-DriverSoftware.ps1 adds any other by hand.
+$DriverSoftware = @("hpqkbsoftwarecompnent.inf", "amdocl*.inf", "amdwin*.inf")
+
+# Services that come with drivers but do nothing needed here. ASUS's System Control
+# Interface driver runs the Fn keys and keyboard backlight through ASUSOptimization (left
+# on) and brings MyASUS's helpers with it. The DialPad service only matters on ProArt
+# models with a DialPad. The rest are crash reporting, telemetry and support for vendor
+# apps. A service that isn't there is skipped.
+$DriverServicesOff = @(
+    "AsusAppService", "ASUSSoftwareManager", "ASUSSwitch", "ASUSSystemAnalysis", "ASUSSystemDiagnosis",
+    "AsusDialPadService",
+    "AMD Crash Defender Service", "AmdPpkgSvc", "AMD External Events Utility", "amdpmfservice",
+    "DolbyDAXAPI",
+    "HPAudioAnalytics",
+    "RstMwService"
+)
+
+$DriverFolderFile = Join-Path (Get-WinDotsRoot) "DriverFolder.txt"
+$DriverFolder = if (Test-Path -LiteralPath $DriverFolderFile) {
+    (Get-Content -LiteralPath $DriverFolderFile -TotalCount 1).Trim()
+}
+
+if ($DriverFolder -and (Test-Path -LiteralPath $DriverFolder)) {
+    Write-Section "Installing the allowlisted vendor software from the driver folder..."
+
+    $Wanted = @(
+        Get-ChildItem -LiteralPath $DriverFolder -Filter "*.inf" -File -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $Name = $_.Name; @($DriverSoftware | Where-Object { $Name -like $_ }).Count -gt 0 }
+    )
+
+    if (-not $Wanted) {
+        Write-Step "None of the allowlisted components are in the folder."
+    }
+
+    foreach ($Inf in $Wanted) {
+        & pnputil.exe /add-driver $Inf.FullName /install | Out-Null
+
+        # pnputil: 0 installed, 3010 installed but needs a reboot, 259 no matching device
+        switch ($LASTEXITCODE) {
+            { $_ -in 0, 3010 } { Write-Step "$($Inf.Name): installed." -TextColor Green }
+            259                { Write-Step "$($Inf.Name): no matching device." }
+            default            { Write-Step "$($Inf.Name): pnputil exit code $LASTEXITCODE." -TextColor Yellow }
+        }
+    }
+}
+elseif ($DriverFolder) {
+    Write-Step "The driver folder ($DriverFolder) isn't reachable; no vendor software installed." -TextColor Yellow
+}
+
+Write-Section "Turning off driver services nothing here needs..."
+
+$TurnedOff = @(
+    foreach ($Name in $DriverServicesOff) {
+        $Service = Get-Service -Name $Name -ErrorAction SilentlyContinue
+
+        if (-not $Service) {
+            continue
+        }
+
+        try {
+            Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop
+            Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
+            $Service.DisplayName
+        }
+        catch {
+            Write-Step "Could not turn off $($Service.DisplayName): $($_.Exception.Message)" -TextColor Yellow
+        }
+    }
+)
+
+if ($TurnedOff) {
+    Write-Step "Turned off: $($TurnedOff -join ', ')."
+}
+else {
+    Write-Step "None of them are installed."
+}
+
+#endregion Driver software
 
 #region Services and scheduled tasks
 

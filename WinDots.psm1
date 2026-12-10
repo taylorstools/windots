@@ -1986,6 +1986,48 @@ function Test-NvidiaDriverInf {
     $Provider -match 'NVIDIA'
 }
 
+function Get-InfClass {
+    <#
+    .SYNOPSIS
+        Returns a driver INF's device class (Class= in [Version]), such as System, Display,
+        Extension or SoftwareComponent; an empty string when it has none.
+
+    .DESCRIPTION
+        Driver packages come in three parts: the driver, an Extension with model-specific
+        settings, and SoftwareComponents with the vendor's services and apps. Phase 1 installs
+        SoftwareComponents only from an allowlist. A class written as %Token% is looked up in
+        the INF's [Strings]. ReadAllText reads both ANSI and UTF-16 INFs.
+
+    .EXAMPLE
+        Get-InfClass -Path "D:\Drivers\SoftwareComponent\igcc_dch.inf\igcc_dch.inf"
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $Text = [System.IO.File]::ReadAllText($Path)
+
+    # ClassGuid= doesn't match: "Class" has to be followed by the equals sign
+    if ($Text -notmatch '(?im)^[ \t]*Class[ \t]*=[ \t]*([^;\r\n]+)') {
+        return ""
+    }
+
+    $Class = $Matches[1].Trim().Trim('"')
+
+    if ($Class -match '^%(.+)%$') {
+        $Token = [regex]::Escape($Matches[1])
+
+        if ($Text -match "(?im)^[ \t]*$Token[ \t]*=[ \t]*`"?([^`";\r\n]*)") {
+            $Class = $Matches[1]
+        }
+    }
+
+    $Class.Trim()
+}
+
 function Get-WinDotsHiddenCommand {
     <#
     .SYNOPSIS
