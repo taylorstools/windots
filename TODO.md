@@ -20,7 +20,7 @@ Still open (values to capture or decide on the VM; deliberately not guessed):
 - Proxy "Automatically detect settings" per-user value.
 - Windows Terminal default profile to PowerShell 7 (PS7 isn't in the app list).
 - `iso/AppAssociations.xml` is still empty (export from a PC with the defaults set: `Dism /Online /Export-DefaultAppAssociations:C:\AppAssociations.xml`).
-- `postinstall/WinDots.ahk` (Win+T admin Terminal, Win+Shift+C color picker, Win+Shift+B Night light, Win+Q quit app, Win+B Chrome) hasn't been run yet; Night light toggling edits an undocumented CloudStore blob. Dec 2026: rewritten for build 26300's format (on = `10 00`, not `02 01`; the old format made Windows drop its CloudStore copy), after the registry-only `elModo7/WindowsNightLight_CLI` was confirmed to work on the real PC. The new hotkey itself still needs testing there.
+- `postinstall/WinDots.ahk` (Win+T admin Terminal, Win+C color picker, Win+Shift+B Night light, Win+Shift+W next wallpaper, Win+Q quit app, Win+B Chrome, Win+K stay awake). Night light toggling edits an undocumented CloudStore blob. Dec 2026: rewritten for build 26300's format (on = `10 00`, not `02 01`; the old format made Windows drop its CloudStore copy), after the registry-only `elModo7/WindowsNightLight_CLI` was confirmed to work on the real PC; the new hotkey works there, quick presses too. Win+Shift+W and Win+K's notification replacing still need testing on the real PC.
 - NAS: no credentials are stored; the NAS account must use the same username and password as Windows.
 - README NTLite steps rework for Pro (below).
 

@@ -6,9 +6,10 @@
 ;   Win+T          Terminal as administrator: switches to it, minimizes it when it's
 ;                  already in front, or opens one (the \WinDots\Terminal (Admin) task, so
 ;                  no UAC prompt). A normal Terminal window doesn't count.
-;   Win+Shift+C    Color picker: click copies the color under the cursor as #RRGGBB;
-;                  Esc or right-click cancels.
+;   Win+C          Color picker: click copies the color under the cursor as #RRGGBB;
+;                  Esc or right-click cancels. Replaces Windows' Copilot shortcut.
 ;   Win+Shift+B    Night light on/off.
+;   Win+Shift+W    Next wallpaper of the shuffled slideshow (a random one without it).
 ;   Win+Q          Quits the app in front (closes all of its windows).
 ;   Win+B          Chrome.
 ;   Win+K          Stay awake on/off: no dimming, screen off, inactivity lock or sleep
@@ -66,9 +67,11 @@ StayAwake := false
     }
 }
 
-#+c::StartColorPicker()
+#c::StartColorPicker()
 
 #+b::ToggleNightLight()
+
+#+w::NextWallpaper()
 
 #q::QuitActiveApp()
 
@@ -312,6 +315,7 @@ FromVarint(Bytes, Start) {
 ; back to the power plan's timeouts.
 ToggleStayAwake() {
     global StayAwake
+    static LastTip := 0
 
     StayAwake := !StayAwake
 
@@ -319,7 +323,17 @@ ToggleStayAwake() {
     DllCall("SetThreadExecutionState", "UInt", StayAwake ? 0x80000003 : 0x80000000, "UInt")
     SetTimer(NudgeIdleTime, StayAwake ? 30000 : 0)
 
+    ; Windows queues a notification until the one on screen goes away. Removing the tray
+    ; icon for a moment takes that one down, so a quick second press shows at once.
+    if (A_TickCount - LastTip < 7000) {
+        TrayTip()
+        A_IconHidden := true
+        Sleep(200)
+        A_IconHidden := false
+    }
+
     TrayTip(StayAwake ? "PC will now stay awake" : "PC will now dim, lock and sleep", "Power", "Mute")
+    LastTip := A_TickCount
 }
 
 NudgeIdleTime() {
@@ -329,6 +343,47 @@ NudgeIdleTime() {
 }
 
 ;endregion Stay awake
+
+;region Wallpaper
+
+; IDesktopWallpaper, the interface Settings uses; Explorer hosts it. With the slideshow
+; Set-WallpaperSlideshow.ps1 sets up (shuffled), the next picture is a random one, and the
+; slideshow carries on from it. Without a slideshow, a random picture from the wallpapers
+; folder is set instead. Sync-LockScreen.ps1 makes the lock screen match either way.
+NextWallpaper() {
+    static Folder := EnvGet("ProgramData") "\WinDots\Wallpapers\wallpapers"
+
+    try {
+        Desktop := ComObject("{C2CF3110-460E-4fc1-B9D0-8A1C0C9CC4BD}", "{B92B56A9-8B55-4E14-9A89-0199BBB6F93B}")
+
+        ; GetStatus (vtable 17); DSS_SLIDESHOW = 2
+        ComCall(17, Desktop, "Int*", &Status := 0)
+
+        if (Status & 2) {
+            ; AdvanceSlideshow (16): every monitor, DSD_FORWARD
+            ComCall(16, Desktop, "Ptr", 0, "Int", 0)
+            return
+        }
+
+        Pictures := []
+        Loop Files Folder "\*.*"
+            if (A_LoopFileExt ~= "i)^(jpe?g|png|bmp|webp)$")
+                Pictures.Push(A_LoopFileFullPath)
+
+        if !Pictures.Length {
+            ShowTip("No wallpapers in " Folder " yet.")
+            return
+        }
+
+        ; SetWallpaper (3): every monitor
+        ComCall(3, Desktop, "Ptr", 0, "WStr", Pictures[Random(1, Pictures.Length)])
+    }
+    catch as Err {
+        ShowTip("Could not change the wallpaper: " Err.Message)
+    }
+}
+
+;endregion Wallpaper
 
 ;region Windows
 

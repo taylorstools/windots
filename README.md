@@ -99,8 +99,9 @@ The BitLocker PIN does not change with it. To change the PIN: `manage-bde -chang
 | Keys | Does |
 | --- | --- |
 | Win+T | Terminal as administrator: switches to it, minimizes it if it's already in front, or opens one (no UAC prompt) |
-| Win+Shift+C | Color picker: click copies `#RRGGBB`; Esc or right-click cancels |
+| Win+C | Color picker: click copies `#RRGGBB`; Esc or right-click cancels |
 | Win+Shift+B | Night light on/off |
+| Win+Shift+W | Next wallpaper of the shuffled slideshow (a random one) |
 | Win+Q | Quits the app in front (all its windows) |
 | Win+B | Chrome |
 | Win+K | Stay awake on/off: no dimming, screen off, inactivity lock or sleep until pressed again |
