@@ -18,6 +18,7 @@
       OpenCL and support components), and driver services nothing needs turned off
       (MyASUS's helpers, AMD and HP telemetry, and the like),
     - the recovery partition Setup adds (and any WinRE leftovers), with C:\ taking its space,
+    - C:\ labelled "Windows",
     - services, scheduled tasks and power settings (telemetry tasks off, reserved storage
       and hibernation off, the Balanced plan with the Best performance power mode plugged
       in and Balanced on battery, no network in Modern Standby on battery, the screen
@@ -545,6 +546,15 @@ try {
 }
 catch {
     Write-Step "Could not remove the recovery partition: $($_.Exception.Message)" -TextColor Yellow
+}
+
+Write-Section "Naming $env:SystemDrive\ Windows..."
+
+try {
+    Set-Volume -DriveLetter $env:SystemDrive.TrimEnd(":") -NewFileSystemLabel "Windows" -ErrorAction Stop
+}
+catch {
+    Write-Step "Could not name $env:SystemDrive\ Windows: $($_.Exception.Message)" -TextColor Yellow
 }
 
 Write-Section "Turning off reserved storage and hibernation..."
