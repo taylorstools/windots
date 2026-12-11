@@ -10,10 +10,14 @@
 
     Software:
     - the winget apps in $Apps, machine-wide wherever the package offers it,
+    - Claude's tray icon off, so closing its window quits it (Disable-ClaudeTrayIcon),
     - AutoHotkey's startup script (postinstall/WinDots.ahk) and its Startup shortcut,
     - topgrade's config (postinstall/topgrade.toml) and its logon + daily task,
     - a task that keeps removing the desktop shortcuts installers add (logon + every 30 min),
-    - NVCleanstall, run without installing it, when an NVIDIA GPU is present (interactive),
+    - Quick access pins: Music above Pictures, then C:\, the NAS drive (T:\) and T:\jellyfin
+      (Add-QuickAccessPin; the NAS ones only when T: is mapped),
+    - when an NVIDIA GPU is present, a trimmed NVIDIA driver, unattended with
+      TinyNvidiaUpdateChecker (an error at the end if it fails; no other way is tried),
     - Phase 1's driver services turned off again, for those that only appear after its
       reboot or with the NVIDIA driver (Disable-WinDotsDriverService),
     - Store apps the drivers pulled in removed (HP System Information, Synaptics' HP
@@ -30,8 +34,9 @@
       Encryption starts at once (no hardware test reboot),
     - permanent auto sign-in with the password (BitLocker's PIN is the real gate),
     - the post-install task, the stored password and the phase scripts are removed,
-    - once the drive is fully encrypted (or straight away without BitLocker), it reboots
-      with no key press.
+    - once the drive is fully encrypted (or straight away without BitLocker), it suspends
+      BitLocker for one restart, so the PC comes up to the desktop without the PIN, and
+      reboots with no key press.
 
 .EXAMPLE
     Run automatically by the WinDots Post-Install logon task. To run it again by hand from
@@ -383,6 +388,55 @@ function Register-TopgradeTask {
     Write-Step "topgrade runs at sign-in and daily at noon." -TextColor Green
 }
 
+function Disable-ClaudeTrayIcon {
+    <#
+    .SYNOPSIS
+        Turns off the Claude desktop app's tray icon, so closing its window quits it.
+
+    .DESCRIPTION
+        Sets the app's menuBarEnabled preference (its Settings, on by default) to false in
+        %APPDATA%\Claude\claude_desktop_config.json, where the per-user install winget
+        makes keeps its settings. With it off, the app makes no tray icon and quits when
+        its main window is closed (read from the app's code, 19.x; not documented). The app
+        carries this preference over when it moves its data to a newer install.
+
+        A Claude its installer started is closed first, so it can't save its own copy of
+        the file over this one. An existing file is merged into, not replaced.
+    #>
+    [CmdletBinding()]
+    param()
+
+    Get-Process -Name "claude" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -like "$env:LOCALAPPDATA\AnthropicClaude\*" } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+
+    $Folder = Join-Path $env:APPDATA "Claude"
+    $File = Join-Path $Folder "claude_desktop_config.json"
+    New-Folder -Path $Folder | Out-Null
+
+    $Json = if (Test-Path -LiteralPath $File -PathType Leaf) { Get-Content -LiteralPath $File -Raw }
+    $Config = [pscustomobject]@{}
+
+    if ($Json -and $Json.Trim()) {
+        try {
+            $Config = $Json | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            Write-Step "Could not read $File ($($_.Exception.Message)); Claude's tray icon stays on." -TextColor Yellow
+            return
+        }
+    }
+
+    if (-not $Config.preferences) {
+        $Config | Add-Member -NotePropertyName "preferences" -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+
+    $Config.preferences | Add-Member -NotePropertyName "menuBarEnabled" -NotePropertyValue $false -Force
+
+    [System.IO.File]::WriteAllText($File, ($Config | ConvertTo-Json -Depth 32), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Step "Claude's tray icon is off; closing its window quits it."
+}
+
 function Register-DesktopShortcutTask {
     <#
     .SYNOPSIS
@@ -418,18 +472,104 @@ function Register-DesktopShortcutTask {
     Write-Step "App shortcuts are removed from the desktop now, at sign-in and every 30 minutes." -TextColor Green
 }
 
+function Add-QuickAccessPin {
+    <#
+    .SYNOPSIS
+        Pins folders to Quick access (Home), in order, below the default pins.
+
+    .DESCRIPTION
+        Uses the shell's own Pin to Quick access and Unpin verbs (pintohome,
+        unpinfromhome); a new pin goes at the end. Music goes above Pictures first: when
+        Pictures comes before it, Pictures and Videos are unpinned and pinned again. A folder
+        already pinned is left where it is, and one that isn't there (T: while the NAS can't be
+        reached) is skipped with a warning, so the phase stays safe to rerun.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string[]]$Path
+    )
+
+    $Shell = New-Object -ComObject Shell.Application
+    $QuickAccess = "shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}"
+
+    function Get-QuickAccessPin {
+        @($Shell.Namespace($QuickAccess).Items() | Where-Object { $_.ExtendedProperty("System.Home.IsPinned") })
+    }
+
+    function Get-PinnedPath {
+        @(Get-QuickAccessPin | ForEach-Object { $_.Path.TrimEnd("\").ToLowerInvariant() })
+    }
+
+    $Music = [Environment]::GetFolderPath("MyMusic")
+    $Pictures = [Environment]::GetFolderPath("MyPictures")
+    $Videos = [Environment]::GetFolderPath("MyVideos")
+
+    $Pinned = Get-PinnedPath
+    $PicturesIndex = [array]::IndexOf($Pinned, $Pictures.ToLowerInvariant())
+
+    if ($PicturesIndex -ge 0 -and $PicturesIndex -lt [array]::IndexOf($Pinned, $Music.ToLowerInvariant())) {
+        Get-QuickAccessPin | Where-Object { $_.Path -in $Pictures, $Videos } |
+            ForEach-Object { $_.InvokeVerb("unpinfromhome") }
+        $Pictures, $Videos | ForEach-Object { $Shell.Namespace($_).Self.InvokeVerb("pintohome") }
+        Write-Step "Music moved above Pictures."
+    }
+
+    foreach ($Folder in $Path) {
+        if ((Get-PinnedPath) -contains $Folder.TrimEnd("\").ToLowerInvariant()) {
+            Write-Step "$Folder is already pinned."
+        }
+        elseif (-not (Test-Path -LiteralPath $Folder -PathType Container)) {
+            Write-Step "$Folder isn't there; not pinned. Pin it from Explorer later." -TextColor Yellow
+        }
+        else {
+            $Shell.Namespace($Folder).Self.InvokeVerb("pintohome")
+            Write-Step "Pinned $Folder."
+        }
+    }
+
+    Write-Step "Quick access: $((Get-QuickAccessPin | ForEach-Object { $_.Name }) -join ', ')" -TextColor Green
+}
+
 function Install-NvidiaDriver {
     <#
     .SYNOPSIS
-        Runs NVCleanstall, without installing it, when an NVIDIA GPU is present.
+        Installs the newest NVIDIA driver, trimmed, with TinyNvidiaUpdateChecker and no
+        interaction, when an NVIDIA GPU is present. Returns why it failed, or nothing.
 
     .DESCRIPTION
         Get-NvidiaGpu finds the GPU even without a driver; Phase 1 skipped NVIDIA's drivers
-        in the driver folder for this. NVCleanstall has no command-line options for its
-        components or tweaks, so this opens it and waits for you to click through.
+        in the driver folder for this.
+
+        TinyNvidiaUpdateChecker (GPL-3.0, winget Hawaii_Beach.TinyNvidiaUpdateChecker) finds
+        the newest driver for the GPU (desktop or notebook), unpacks it with 7-Zip, keeps
+        only the components in its config, takes the EULA, telemetry and advertising out
+        of NVIDIA's installer and runs it with /s /noreboot. The components match the
+        NVCleanstall choices it replaces: the driver, the legacy Control Panel,
+        HDMI/DisplayPort audio and PhysX; on notebooks it adds NV Platform Controllers
+        (power management) and the USB-C controller driver itself.
+
+        Its config, written here, has every setting it reads: a missing one opens a dialog
+        even with --quiet. The GPU's PCI device ID answers its GPU picker, which v1.29.0
+        shows even unattended when there are two NVIDIA GPUs.
+
+        It needs 7-Zip, checked first: without it, it quietly runs NVIDIA's full installer,
+        NVIDIA App and telemetry included. Its .NET Desktop Runtime is the dependency in
+        the package's manifest, checked before it runs (a missing runtime opens a dialog
+        that never closes); when this installed the runtime, it uninstalls it afterwards.
+
+        Its exit code isn't trusted either way (NVIDIA's installer can report a restart as a
+        failure), so success is an NVIDIA driver on the GPU afterwards.
     #>
     [CmdletBinding()]
-    param()
+    [OutputType([string])]
+    param(
+        [ValidateSet("grd", "sd")]
+        [string]$DriverType = "grd",
+
+        [string]$Components = "Display.Driver, NvCpl, HDAudio, PhysX",
+
+        [int]$TimeoutMinutes = 45
+    )
 
     $NvidiaGpu = Get-NvidiaGpu
 
@@ -440,30 +580,119 @@ function Install-NvidiaDriver {
 
     Write-Step "NVIDIA GPU found: $($NvidiaGpu.Name)"
 
-    # Not %TEMP%\NVCleanstall: that is NVCleanstall's own work folder, which it empties while
-    # copying the installer files, and it can't delete its own running .exe from there
-    $Download = Join-Path $env:TEMP "WinDots-NVCleanstall"
-    Remove-Path -Path $Download
+    # The places TinyNvidiaUpdateChecker looks for 7-Zip
+    $SevenZip = @(
+        (Get-ItemProperty -Path "HKLM:\SOFTWARE\7-Zip" -Name "Path" -ErrorAction SilentlyContinue).Path
+        Join-Path $env:ProgramFiles "7-Zip"
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ "7z.exe") -PathType Leaf) }
 
-    # The package's installer is the app itself; it only installs with /install
-    & winget.exe download --id TechPowerUp.NVCleanstall --exact --source winget `
-        --download-directory $Download --accept-package-agreements --accept-source-agreements --disable-interactivity
+    if (-not $SevenZip) {
+        return "7-Zip isn't installed, which TinyNvidiaUpdateChecker needs to trim the driver."
+    }
 
-    $Exe = Get-ChildItem -Path $Download -Filter "*.exe" -File -Recurse -ErrorAction SilentlyContinue |
+    $Work = Join-Path $env:TEMP "WinDots-TinyNvidiaUpdateChecker"
+    Remove-Path -Path $Work
+
+    # The package's installer is the app itself (portable); its manifest is saved beside it
+    & winget.exe download --id Hawaii_Beach.TinyNvidiaUpdateChecker --exact --source winget --skip-dependencies `
+        --download-directory $Work --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+
+    $Exe = Get-ChildItem -LiteralPath $Work -Filter "TinyNvidiaUpdateChecker*.exe" -File -ErrorAction SilentlyContinue |
         Select-Object -First 1
 
     if ($LASTEXITCODE -ne 0 -or -not $Exe) {
-        Write-Step "Could not download NVCleanstall (winget exit code $LASTEXITCODE). Install the driver by hand." -TextColor Yellow
+        $Failure = "Could not download TinyNvidiaUpdateChecker (winget exit code $LASTEXITCODE)."
+        Remove-Path -Path $Work
+        return $Failure
+    }
+
+    $Runtime = Get-ChildItem -LiteralPath $Work -Filter "*.yaml" -File |
+        Select-String -Pattern 'Microsoft\.DotNet\.DesktopRuntime\.(\d+)' |
+        Select-Object -First 1
+
+    $RuntimeAdded = $false
+
+    if ($Runtime) {
+        $RuntimeId = $Runtime.Matches[0].Value
+        $RuntimeMajor = $Runtime.Matches[0].Groups[1].Value
+        $RuntimeDir = Join-Path $env:ProgramFiles "dotnet\shared\Microsoft.WindowsDesktop.App"
+        $RuntimeFilter = "$RuntimeMajor.*"
+
+        if (-not (Get-ChildItem -LiteralPath $RuntimeDir -Directory -Filter $RuntimeFilter -ErrorAction SilentlyContinue)) {
+            Write-Step "Installing the .NET $RuntimeMajor Desktop Runtime for now (TinyNvidiaUpdateChecker runs on it)..."
+
+            & winget.exe install --id $RuntimeId --exact --source winget --silent `
+                --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+
+            if (-not (Get-ChildItem -LiteralPath $RuntimeDir -Directory -Filter $RuntimeFilter -ErrorAction SilentlyContinue)) {
+                $Failure = "Could not install the .NET $RuntimeMajor Desktop Runtime (winget exit code $LASTEXITCODE)."
+                Remove-Path -Path $Work
+                return $Failure
+            }
+
+            $RuntimeAdded = $true
+        }
+    }
+
+    $GpuDeviceId = [regex]::Match($NvidiaGpu.PNPDeviceID, "DEV_([0-9A-Fa-f]{4})").Groups[1].Value
+    $GpuSetting = if ($GpuDeviceId) { "`r`n    <add key=`"GPU ID`" value=`"$GpuDeviceId`" />" } else { "" }
+
+    $Config = Join-Path $Work "app.config"
+    $ConfigXml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <appSettings>
+    <add key="Check for Updates" value="false" />
+    <add key="Minimal install" value="true" />
+    <add key="Minimal install components" value="$Components" />
+    <add key="Driver type" value="$DriverType" />
+    <add key="Use Experimental Metadata" value="false" />$GpuSetting
+  </appSettings>
+</configuration>
+"@
+    [System.IO.File]::WriteAllText($Config, $ConfigXml, (New-Object System.Text.UTF8Encoding($false)))
+
+    Write-Step "Downloading and installing the driver with TinyNvidiaUpdateChecker (no window; a few minutes)..."
+
+    $Process = Start-Process -FilePath $Exe.FullName -PassThru `
+        -ArgumentList "--quiet", "--confirm-dl", "--noprompt", "`"--config-override=$Config`""
+
+    # Read once so 5.1 keeps the exit code after the process ends
+    $null = $Process.Handle
+
+    if (-not $Process.WaitForExit($TimeoutMinutes * 60 * 1000)) {
+        Write-Step "TinyNvidiaUpdateChecker still hadn't finished after $TimeoutMinutes minutes; stopping it." -TextColor Yellow
+        Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+        $Process.WaitForExit(30000) | Out-Null
+    }
+
+    $ExitCode = $Process.ExitCode
+    Remove-Path -Path $Work
+
+    if ($RuntimeAdded) {
+        Write-Step "Uninstalling the .NET $RuntimeMajor Desktop Runtime again..."
+
+        & winget.exe uninstall --id $RuntimeId --exact --source winget --silent `
+            --accept-source-agreements --disable-interactivity | Out-Null
+
+        if ($LASTEXITCODE -ne 0) {
+            Write-Step "Could not uninstall the .NET $RuntimeMajor Desktop Runtime (winget exit code $LASTEXITCODE)." -TextColor Yellow
+        }
+    }
+
+    # With its driver, the GPU's video controller is named NVIDIA ...; without, "Microsoft
+    # Basic Display Adapter"
+    $Driver = Get-CimInstance -ClassName Win32_VideoController |
+        Where-Object { $_.PNPDeviceID -like "PCI\VEN_10DE*" -and $_.Name -like "NVIDIA*" } |
+        Select-Object -First 1
+
+    if ($Driver) {
+        Write-Step "NVIDIA driver $($Driver.DriverVersion) installed." -TextColor Green
         return
     }
 
-    Write-Section "Opening NVCleanstall. Pick your options and install the driver; this continues when it closes." `
-        -TextColor Black -BackgroundColor Yellow
-
-    Start-Process -FilePath $Exe.FullName -Wait
-    Remove-Path -Path $Download
+    "TinyNvidiaUpdateChecker didn't install a driver (exit code $ExitCode)."
 }
-
 
 function Enable-SystemDriveBitLocker {
     <#
@@ -696,6 +925,9 @@ $Apps = @(
 
 $Results = Install-WingetApp -App $Apps
 
+Write-Section "Claude: no tray icon, closing its window quits it..."
+Disable-ClaudeTrayIcon
+
 Write-Section "AutoHotkey startup script..."
 Install-AutoHotkeyScript
 
@@ -705,8 +937,22 @@ Register-TopgradeTask
 Write-Section "Desktop app shortcuts..."
 Register-DesktopShortcutTask
 
+# After the winget installs, so the NAS task (every 30 s from sign-in) has mapped T: if the
+# NAS answers
+Write-Section "Quick access pins..."
+try {
+    Add-QuickAccessPin -Path "C:\", "T:\", "T:\jellyfin"
+}
+catch {
+    Write-Step "Could not pin to Quick access: $($_.Exception.Message)" -TextColor Yellow
+}
+
 Write-Section "NVIDIA driver..."
-Install-NvidiaDriver
+$NvidiaFailure = Install-NvidiaDriver
+
+if ($NvidiaFailure) {
+    Write-Step "The NVIDIA driver was not installed: $NvidiaFailure" -TextColor Red
+}
 
 # Again after Phase 1's: some driver services only appear after the reboot (HP's audio
 # analytics) or with the NVIDIA driver just installed (NVWMI)
@@ -769,6 +1015,10 @@ Get-ChildItem -Path (Get-WinDotsRoot) -File |
 
 Write-Heading "WinDots Complete" -TextColor Green -BorderColor Green
 
+if ($NvidiaFailure) {
+    Write-Section "The NVIDIA driver was not installed; install it by hand. $NvidiaFailure" -TextColor Red
+}
+
 if ($Failed) {
     Write-Section "These apps failed to install; run winget again for them:" -TextColor Yellow
     $Failed | ForEach-Object { Write-Step "- $($_.Id) (exit code $($_.ExitCode))" -TextColor Yellow }
@@ -776,7 +1026,7 @@ if ($Failed) {
 }
 
 if ($RecoveryProtectors) {
-    Write-Section "From now on the BitLocker PIN (your password) is asked before Windows starts."
+    Write-Section "The restart after this one skips the BitLocker PIN; from then on the PIN (your password) is asked before Windows starts."
     Write-Section "Waiting for BitLocker to finish encrypting $env:SystemDrive\. The PC restarts by itself when it's done."
 
     try {
@@ -784,6 +1034,17 @@ if ($RecoveryProtectors) {
     }
     catch {
         Show-Error "Could not check BitLocker encryption on $env:SystemDrive\. Restarting anyway." -ErrorRecord $_
+    }
+
+    # So the PC comes up to the desktop by itself after this restart; Windows resumes
+    # BitLocker once it has started. Out-Null: the volume it returns holds the recovery
+    # password, which the log would keep.
+    try {
+        Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 -ErrorAction Stop | Out-Null
+        Write-Step "BitLocker suspended for this restart."
+    }
+    catch {
+        Show-Error "Could not suspend BitLocker; the restart will ask for the PIN." -ErrorRecord $_
     }
 }
 

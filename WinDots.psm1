@@ -1923,12 +1923,12 @@ function Get-NvidiaGpu {
     .DESCRIPTION
         Works before any driver is installed: without one the GPU shows as "Microsoft
         Basic Display Adapter", so it is found by PCI vendor ID (VEN_10DE) and display
-        class code (CC_03xx), which also leaves out NVIDIA HDMI audio. Phase 2 runs
-        NVCleanstall when this finds one, so Phase 1 skips NVIDIA's drivers in a driver
-        folder.
+        class code (CC_03xx), which also leaves out NVIDIA HDMI audio. Phase 2 installs
+        the NVIDIA driver when this finds one, so Phase 1 skips NVIDIA's drivers in a
+        driver folder.
 
     .EXAMPLE
-        if (Get-NvidiaGpu) { "NVCleanstall will run in Phase 2" }
+        if (Get-NvidiaGpu) { "Phase 2 will install the NVIDIA driver" }
     #>
     [CmdletBinding()]
     param()

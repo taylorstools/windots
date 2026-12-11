@@ -61,11 +61,13 @@ WinPE boots
      settings, tasks, shortcuts; the account password (the NAS task signs in with it),
      Register-WinDotsPhase -Phase 2, Enable-AutoLogon -LogonCount 3 with the password, reboot
   -> same task -> ProgramData\WinDots\Start-Phase2.ps1                           Phase 2
-     winget apps (MinGit among them), AutoHotkey script, topgrade task, NVCleanstall; then
+     winget apps (MinGit among them), AutoHotkey script, topgrade task, NVIDIA driver
+     (TinyNvidiaUpdateChecker unattended; an error at the end if it fails); then
      at the very end: BitLocker TPM+PIN (PIN = password), encrypting at once, and the
      recovery key on screen only (Enter to go on), permanent Enable-AutoLogon with the
      password, Unregister-WinDotsPhase, delete the stored password and phase scripts, wait
-     for encryption to finish, reboot by itself
+     for encryption to finish, suspend BitLocker for one restart (so the PC comes up without
+     the PIN), reboot by itself
 ```
 
 - One logon task points at whichever phase runs next; a phase that fails leaves it in

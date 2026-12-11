@@ -24,6 +24,8 @@
       dimming at 6:45 and turning off at 7 minutes, and after 2 minutes on the lock screen),
     - per-user values that live in UsrClass.dat (no automatic folder type discovery),
     - PowerShell remoting, with RDP and WinRM firewall rules scoped to the local subnet,
+    - the administrative shares (C$) reachable from the local subnet (SMB-In firewall rule,
+      full admin rights for local accounts over the network),
     - the Terminal (Admin) and PowerShell ISE (Admin) tasks and shortcuts, Boot to NixOS
       on rEFInd dual-boot PCs (all started through WinDotsLauncher.exe, built here), and
       the NAS auto-mount logon task,
@@ -688,6 +690,27 @@ if ($RemoteRules) {
 }
 else {
     Write-Step "No Remote Desktop or Windows Remote Management firewall rules found." -TextColor Yellow
+}
+
+Write-Section "Opening the administrative shares (C$) to the local subnet..."
+
+# The Server service creates C$ and ADMIN$ unless AutoShareWks is 0
+Set-RegValue -Path "HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters" -Name "AutoShareWks" -Value 1 -Type DWord
+Set-Service -Name "LanmanServer" -StartupType Automatic
+
+# A local account connecting over the network gets its full administrator rights; without this,
+# C$ answers "Access is denied". Enable-PSRemoting above sets it too.
+Set-RegValue -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" -Name "LocalAccountTokenFilterPolicy" -Value 1 -Type DWord
+
+# File and Printer Sharing (SMB-In), TCP 445: off by default. The Private/Public rule and the
+# Domain one, both scoped to the local subnet like the rules above.
+$SmbRules = Get-NetFirewallRule -Name "FPS-SMB-In-TCP", "FPS-SMB-In-TCP-NoScope" -ErrorAction SilentlyContinue
+
+if ($SmbRules) {
+    $SmbRules | Set-NetFirewallRule -Enabled True -RemoteAddress LocalSubnet
+}
+else {
+    Write-Step "No File and Printer Sharing (SMB-In) firewall rules found." -TextColor Yellow
 }
 
 #endregion Remote access

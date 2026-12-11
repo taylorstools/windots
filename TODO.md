@@ -245,6 +245,8 @@ SYSTEM hive (needs `Windows\System32\Config\SYSTEM` loaded; use `ControlSet001`)
 
 ### BitLocker: enable TPM+PIN and back up the recovery key (post-install)
 
+**Done (Dec 2026):** Phase 2's last restart skips the PIN: once encryption has finished it runs `Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1` (output dropped: the volume object holds the recovery password), so the PC comes up to the desktop by itself; Windows resumes protection once it has started, and every later boot asks for the PIN. To test on hardware: after the reboot, `Get-BitLockerVolume C:` shows ProtectionStatus On again.
+
 Needs the FVE policy values above already in place (set offline), otherwise `-TpmAndPinProtector` is refused.
 
 ```powershell
@@ -485,7 +487,7 @@ while ($true) {
 - **Credentials:** none stored. The NAS account uses the same username and password as Windows, which Windows passes to the NAS by itself. If they ever differ: `cmdkey /add:tower.lan /user:<nas user> /pass` (prompts for the password); `New-SmbMapping` uses it automatically.
 - **Task:** registered by post-install for the user, trigger *At log on*, principal = the user with `-LogonType Interactive -RunLevel Limited` (**not** elevated: mapped drives belong to the logon session, and a drive mapped from an elevated token doesn't show in Explorer). Settings: `-ExecutionTimeLimit (New-TimeSpan)` (no limit), `-MultipleInstances IgnoreNew`, `-RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)`, `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`. Action: `WinDotsLauncher.exe /hidden powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:ProgramData\WinDots\Scripts\Mount-NasDrive.ps1"` (script fetched from the repo by post-install; `New-WinDotsHiddenTaskAction`). A loop rather than a repeating trigger because Task Scheduler's minimum repeat interval is 1 minute.
 - **Admin windows seeing `T:`:** set HKLM `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System` `EnableLinkedConnections` = 1 (offline). Without it, drives mapped in the normal session are invisible to elevated processes (and vice versa), which is the `T:` admin/non-admin mismatch you hit before.
-- Don't pin NAS folders in Quick access/Home or the taskbar jump lists: Explorer resolves those on open and can still stall for a moment while the NAS is down before the next check removes the drive. Same reason this checks every 30 s rather than minutes.
+- NAS folders pinned in Quick access on purpose (Dec 2026): Phase 2's `Add-QuickAccessPin` pins `T:\` and `T:\jellyfin`, as on the main PC (only when `T:` is mapped at that point). Explorer resolves pins on open and can stall for a moment while the NAS is down, until the next check removes the drive; accepted. That stall is also why this checks every 30 s rather than minutes.
 - `Get-SmbMapping` / `New-SmbMapping` / `Remove-SmbMapping` are from the built-in `SmbShare` module. `.local` resolves via mDNS; if that's ever slow, use the NAS's DNS name from OPNsense or its IP.
 
 ### Taskbar pins
@@ -522,6 +524,8 @@ while ($true) {
 **pttb.exe: not needed.** Only fall back to it if a specific app refuses to pin from the layout file. If so: download from GitHub releases, run as the signed-in user, delete; run it last, since an Explorer restart wipes its pins.
 
 ### Software installs (post-install, winget)
+
+**Claude tray icon off (Dec 2026):** Phase 2's `Disable-ClaudeTrayIcon` sets `"preferences": {"menuBarEnabled": false}` in `%APPDATA%\Claude\claude_desktop_config.json` (merged into an existing file), after closing a Claude its installer started from `%LOCALAPPDATA%\AnthropicClaude`. Read from the app's code (19.x, the packaged build on the Claude VM), not documented: with it off there is no tray icon and closing the main window quits the app ("Quitting app on main window close since tray is disabled"); it is the app's Settings toggle, and it is in the list of preferences the app carries over when it moves its data to a newer (MSIX) install. To test on the next install: no tray icon, and closing the window leaves no `claude` process. Checked on the Claude VM (winget reinstall, 2026-12-11): winget installs the per-user build in `%LOCALAPPDATA%\AnthropicClaude` (18.57950.2, which updates itself in place to 19.9903.1), settings in `%APPDATA%\Claude`; it writes no `claude_desktop_config.json` in its first 45 s, so Phase 2 usually creates the file; 18.x has the same `menuBarEnabled` default (on) and close behaviour.
 
 Rule: **winget, machine-wide MSI first; else a machine-wide installer of any type; per-user (`%LOCALAPPDATA%`) installers only as a last resort.** winget defaults to *user* scope when a package offers both, so always pass `--scope machine`, and pass `--installer-type wix` where a package offers an MSI alongside an EXE.
 
@@ -616,7 +620,7 @@ Windows Update is removed, so nothing fetches drivers automatically. The goal is
           [pscustomobject]@{ Driver = $_.Driver; Class = $_.ClassName; Provider = $_.ProviderName; Version = $_.Version; ExitCode = $LASTEXITCODE }
       }
   ```
-  - Skips NVIDIA (NVCleanstall handles it).
+  - Skips NVIDIA (Phase 2 installs that driver).
   - **Review the `SoftwareComponent` class folder before keeping it.** Those INFs are what install OEM services and pull companion apps (Realtek/Dolby/Waves audio services, Asus/HP system services, etc.). Keep only what a device actually needs to function (some audio DSP and hotkey components do); delete the rest. Everything else (Net, Bluetooth, Display, System, HIDClass, Extension...) is plain drivers.
 - **Faster starting points than a full harvest install, for OEMs that offer them** (all INF-only, made for SCCM/MDT, no apps):
   - Dell: *Dell Command | Deploy* driver packs (one CAB per model).
@@ -683,9 +687,18 @@ Done in `Start-Phase1.ps1` (*Storage and power*), before Phase 2 turns on BitLoc
 - Nothing else depends on it here: BitLocker's recovery key screen comes from the boot manager, not WinRE, and Reset this PC / Startup Repair are already gone. Keep a WinDots USB around as the recovery path instead.
 - Alternative that avoids the partition entirely: a `DiskConfiguration` block in `autounattend.xml` with just EFI, MSR and Windows partitions. Not used, because Setup is left to prompt for the install partition (dual boot).
 
-### NVIDIA driver via NVCleanstall (post-install)
+### NVIDIA driver (post-install)
 
-Goal: if an NVIDIA GPU is present, download NVCleanstall and **run it without installing it** to install the driver. Options TBD (capture them when testing on the NVIDIA laptop).
+**Unattended with TinyNvidiaUpdateChecker (Dec 2026; replaces NVCleanstall, to test on an NVIDIA laptop):** Phase 2's `Install-NvidiaDriver` runs TinyNvidiaUpdateChecker (GPL-3.0, winget `Hawaii_Beach.TinyNvidiaUpdateChecker`, portable; needs 7-Zip and the .NET Desktop Runtime its manifest names, 8 for v1.29.0 although its source has moved to 10) with `--quiet --confirm-dl --noprompt` and a written config: minimal install with `Display.Driver, NvCpl, HDAudio, PhysX` (the NVCleanstall choices: driver, Legacy Control Panel, HD Audio, PhysX), Game Ready, and the GPU's PCI device ID. On notebooks it adds `NVPCF` (NV Platform Controllers, the last NVCleanstall choice) and `PPC` (USB-C driver; not chosen in NVCleanstall, but it can't be turned off there). It strips the EULA, telemetry and ad URLs from NVIDIA's setup files and runs `setup.exe /s /noreboot` (no `-clean`; irrelevant on a fresh install). Read from its source (v1.29.0):
+- With `--confirm-dl` a failed extraction exits instead of falling back to the full installer, but with no 7-Zip found it turns minimal install off and runs the full one, so Phase 2 checks for 7-Zip first.
+- A missing config key opens a dialog even with `--quiet`, so every key is written; a missing .NET runtime opens one that never closes, so the runtime is checked first.
+- v1.29.0 shows its GPU picker unattended when there are two NVIDIA GPUs (fixed after the release); the `GPU ID` key answers it.
+- The .NET runtime is installed only when missing, and uninstalled with winget afterwards when Phase 2 installed it.
+- Tested on the Claude VM (no NVIDIA GPU): exits 1 in ~17 s, "No NVIDIA GPU was detected".
+
+Success = an NVIDIA-named video controller afterwards. Otherwise there is no fallback (decided: no NVCleanstall backup): the reason is shown in red at the step and again at the end of Phase 2, and the driver is installed by hand. Its GPU lookup officially targets GeForce (Quadro/RTX workstation detection since v1.28): check the ZBook's workstation GPU. `Invoke-Bootstrap.ps1` (baked in) and `tools/Export-Drivers.ps1` still say "NVCleanstall" in a message and a comment; fix at the next ISO rebuild.
+
+The earlier NVCleanstall plan, kept for reference (no longer used): if an NVIDIA GPU is present, download NVCleanstall and **run it without installing it** to install the driver. Options chosen there (Dec 2026): tweaks Disable Installer Telemetry & Advertising, Unattended Express Installation (no automatic reboot), Perform a Clean Installation; components Display Driver, Legacy Control Panel, HD Audio via HDMI, PhysX, NV Platform Controllers.
 
 1. **Detect the GPU before any driver is installed.** Without a driver it shows up as "Microsoft Basic Display Adapter" or "3D Video Controller", so match on the PCI vendor ID (`VEN_10DE` = NVIDIA) and the display-class code (`CC_03xx`), not on the device name. The class-code check skips NVIDIA HDMI audio functions, which share the same vendor ID:
    ```powershell
