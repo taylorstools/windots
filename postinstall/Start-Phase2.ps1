@@ -694,7 +694,11 @@ function Install-NvidiaDriver {
 
         [string]$Components = "Display.Driver, NvCpl, HDAudio, PhysX",
 
-        [int]$TimeoutMinutes = 45
+        [int]$TimeoutMinutes = 45,
+
+        # How long the driver must be on the GPU with no installer running before
+        # TinyNvidiaUpdateChecker counts as done
+        [int]$IdleSeconds = 60
     )
 
     $NvidiaGpu = Get-NvidiaGpu
@@ -778,6 +782,15 @@ function Install-NvidiaDriver {
 "@
     [System.IO.File]::WriteAllText($Config, $ConfigXml, (New-Object System.Text.UTF8Encoding($false)))
 
+    # With its driver, the GPU's video controller is named NVIDIA ...; without, "Microsoft
+    # Basic Display Adapter"
+    $TestDriver = {
+        [bool](Get-CimInstance -ClassName Win32_VideoController |
+            Where-Object { $_.PNPDeviceID -like "PCI\VEN_10DE*" -and $_.Name -like "NVIDIA*" })
+    }
+
+    $HadDriver = & $TestDriver
+
     Write-Step "Downloading and installing the driver with TinyNvidiaUpdateChecker (no window; a few minutes)..."
 
     $Process = Start-Process -FilePath $Exe.FullName -PassThru `
@@ -786,10 +799,38 @@ function Install-NvidiaDriver {
     # Read once so 5.1 keeps the exit code after the process ends
     $null = $Process.Handle
 
-    if (-not $Process.WaitForExit($TimeoutMinutes * 60 * 1000)) {
-        Write-Step "TinyNvidiaUpdateChecker still hadn't finished after $TimeoutMinutes minutes; stopping it." -TextColor Yellow
-        Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
-        $Process.WaitForExit(30000) | Out-Null
+    # v1.29.0 can stay running after NVIDIA's installer has finished, with nothing left to do
+    # (HP ZBook, Dec 2026: driver on the GPU, no child process, still running after 20
+    # minutes). So once the driver is on the GPU and it has started nothing for IdleSeconds,
+    # it is stopped. Only when there was no driver before: downloading an update to an
+    # installed driver looks the same.
+    $Deadline  = (Get-Date).AddMinutes($TimeoutMinutes)
+    $IdleSince = $null
+
+    while (-not $Process.WaitForExit(5000)) {
+        if ((Get-Date) -ge $Deadline) {
+            Write-Step "TinyNvidiaUpdateChecker still hadn't finished after $TimeoutMinutes minutes; stopping it." -TextColor Yellow
+            Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+            $Process.WaitForExit(30000) | Out-Null
+            break
+        }
+
+        if ($HadDriver) { continue }
+
+        $Installing = Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId = $($Process.Id) AND Name <> 'conhost.exe'"
+
+        if ($Installing -or -not (& $TestDriver)) {
+            $IdleSince = $null
+        }
+        elseif (-not $IdleSince) {
+            $IdleSince = Get-Date
+        }
+        elseif (((Get-Date) - $IdleSince).TotalSeconds -ge $IdleSeconds) {
+            Write-Step "The driver is installed, but TinyNvidiaUpdateChecker didn't exit; stopping it."
+            Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+            $Process.WaitForExit(30000) | Out-Null
+            break
+        }
     }
 
     $ExitCode = $Process.ExitCode

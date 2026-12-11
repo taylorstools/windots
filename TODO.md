@@ -697,6 +697,7 @@ Done in `Start-Phase1.ps1` (*Storage and power*), before Phase 2 turns on BitLoc
 - v1.29.0 shows its GPU picker unattended when there are two NVIDIA GPUs (fixed after the release); the `GPU ID` key answers it.
 - The .NET runtime is installed only when missing, and uninstalled with winget afterwards when Phase 2 installed it.
 - Tested on the Claude VM (no NVIDIA GPU): exits 1 in ~17 s, "No NVIDIA GPU was detected".
+- HP ZBook (Quadro P2000, Dec 2026): the driver installed (32.0.15.8180), but v1.29.0 stayed running for 20+ minutes with no child process and no window, after NVIDIA's `setup.exe` had exited (its source waits on that process, then exits; the line it hangs on wasn't found). Phase 2 now stops it once the driver is on the GPU and it has had no child process for 60 s, when the GPU had no NVIDIA driver before it started (an update download to an installed driver looks the same). Check on the next ZBook install.
 
 Success = an NVIDIA-named video controller afterwards. Otherwise there is no fallback (decided: no NVCleanstall backup): the reason is shown in red at the step and again at the end of Phase 2, and the driver is installed by hand. Its GPU lookup officially targets GeForce (Quadro/RTX workstation detection since v1.28): check the ZBook's workstation GPU. `Invoke-Bootstrap.ps1` (baked in) and `tools/Export-Drivers.ps1` still say "NVCleanstall" in a message and a comment; fix at the next ISO rebuild.
 
