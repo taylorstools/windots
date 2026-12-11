@@ -31,11 +31,40 @@ if not defined USBDRIVE (
     exit /b 1
 )
 
-:: Prompt for the Windows account. There is no Wi-Fi prompt: post-install asks for a
-:: network connection once drivers are in.
+:: set /p drops leading spaces from its prompt, so indented prompts start with a VT
+:: "cursor forward 2" instead
+set "Indent=%ESC%[2C"
+
+:: Prompt for Wi-Fi. Post-install adds the network once drivers are in, then deletes the
+:: staged name and password.
+set "WifiSsid="
+set "WifiPassword="
+
+:AskWifi
+set "Response="
+set /p "Response=Connect this PC to Wi-Fi automatically after Windows install? (Y/N): "
+if /i "%Response%"=="N" goto AccountPrompt
+if /i not "%Response%"=="Y" goto AskWifi
+echo(
+
+:GetSsid
+set /p "WifiSsid=%Indent%Network name (SSID): "
+if not defined WifiSsid goto GetSsid
+
+:GetWifiPassword
+set /p "WifiPassword=%Indent%Password: "
+if not defined WifiPassword goto GetWifiPassword
+
+:: Prompt for the Windows account
+:AccountPrompt
+echo(
+echo Choose a username and password to login to this computer
+echo (the password is also the BitLocker startup PIN):
+echo(
+
 :AskUserName
 set "WinUser="
-set /p "WinUser=Windows username: "
+set /p "WinUser=%Indent%Username: "
 if not defined WinUser goto AskUserName
 
 :: 1-20 characters: letters, digits, dot, underscore, hyphen. Keeps the name safe to
@@ -49,31 +78,29 @@ for %%c in (a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 
 )
 if defined Rest (
     endlocal
-    echo   Use only letters, digits, dot, underscore and hyphen.
+    echo(    Use only letters, digits, dot, underscore and hyphen.
     goto AskUserName
 )
 endlocal
 
 if not "%WinUser:~20,1%"=="" (
-    echo   20 characters at most.
+    echo(    20 characters at most.
     goto AskUserName
 )
 
 for %%n in (Administrator Guest DefaultAccount WDAGUtilityAccount) do (
     if /i "%WinUser%"=="%%n" (
-        echo   %%n is a built-in account name. Pick another.
+        echo(    %%n is a built-in account name. Pick another.
         goto AskUserName
     )
 )
 
 :AskPassword
-echo(
-echo === The password you set is also the BitLocker startup PIN! ===
 set "WinPassword="
 set "WinPassword2="
-set /p "WinPassword=Windows password: "
+set /p "WinPassword=%Indent%Password: "
 if not defined WinPassword goto AskPassword
-set /p "WinPassword2=Type it again: "
+set /p "WinPassword2=%Indent%Type it again: "
 
 setlocal EnableDelayedExpansion
 set "PasswordProblem="
@@ -81,7 +108,7 @@ if not "!WinPassword!"=="!WinPassword2!" set "PasswordProblem=The passwords do n
 if "!WinPassword:~3,1!"=="" set "PasswordProblem=4 characters at least."
 if not "!WinPassword:~20,1!"=="" set "PasswordProblem=20 characters at most."
 if defined PasswordProblem (
-    echo   !PasswordProblem!
+    echo(    !PasswordProblem!
     endlocal
     goto AskPassword
 )
@@ -123,7 +150,7 @@ for %%a in (C D E F G H I J K L M N O P Q R S T U V W X Y Z) do (
 
 if not defined OSDRIVE (
     echo Could not find the drive Windows was installed to. Nothing was staged on it.
-    echo Rebooting will still finish Setup, but post-install will find no password.
+    echo Rebooting will still finish Setup, but post-install will find no password or Wi-Fi.
     pause
     goto Reboot
 )
@@ -134,15 +161,23 @@ fsutil.exe 8dot3name set %OSDRIVE%: 1
 :: Remove the existing 8.3 file names
 fsutil.exe 8dot3name strip /s /f %OSDRIVE%:\
 
-:: Stage the password for post-install, which encrypts it at first logon
+:: Stage the password and Wi-Fi network for post-install, which encrypts the password at
+:: first logon and deletes the Wi-Fi files once the network is added
 set "Staging=%OSDRIVE%:\ProgramData\WinDots"
 md "%Staging%\Account" 2>nul
 
 setlocal EnableDelayedExpansion
 > "!Staging!\Account\Password.txt" echo(!WinPassword!
+
+if defined WifiSsid (
+    md "!Staging!\WiFi" 2>nul
+    > "!Staging!\WiFi\SSID.txt" echo(!WifiSsid!
+    > "!Staging!\WiFi\Password.txt" echo(!WifiPassword!
+)
 endlocal
 
 set "WinPassword="
+set "WifiPassword="
 del "%Answer%" >nul 2>&1
 
 echo(

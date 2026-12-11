@@ -61,8 +61,9 @@ Fully reproducible and scripted Windows installation, because I got sick of rein
 
 Boot the WinDots USB. The command window asks for:
 
-1. **Windows username**: 1-20 letters, digits, `.`, `_` or `-`.
-2. **Windows password**, typed twice. It is also the **BitLocker startup PIN**, typed before Windows starts with a US keyboard layout, so: 4-20 plain ASCII characters. It is shown as you type.
+1. **Wi-Fi** (optional): the network name and password. Post-install connects to it once the drivers are in, then deletes them from the disk.
+2. **Username**: 1-20 letters, digits, `.`, `_` or `-`.
+3. **Password**, typed twice. It is also the **BitLocker startup PIN**, typed before Windows starts with a US keyboard layout, so: 4-20 plain ASCII characters. It is shown as you type.
 
 Windows Setup then asks where to install. The account is created without a password; post-install sets it at the end of Phase 1.
 
@@ -71,7 +72,8 @@ Windows Setup then asks where to install. The account is created without a passw
 Runs by itself after Setup, in a Windows Terminal window, signing in automatically between reboots. Logs go to `C:\ProgramData\WinDots\Logs`.
 
 **Phase 1** (the bootstrap is baked into the image, because it runs before there is a network):
-- Offers to install drivers from a folder you pick (this model's harvested drivers; see `tools/Export-Drivers.ps1`): the drivers and their extensions, but not the vendors' software components (services and apps).
+- Installs this model's drivers from the folder `tools/Export-Drivers.ps1` made, which it finds by itself on any attached drive (e.g. `-DriverRoot V:\Drivers` on the Ventoy USB you install from); only when there is none does it ask for a folder. The drivers and their extensions, but not the vendors' software components (services and apps).
+- Connects to the Wi-Fi network entered in Setup, if any.
 - Checks for an Internet connection. If there is none, it asks you to plug in Ethernet or pick a Wi-Fi network from the taskbar, and carries on by itself once the PC is online.
 - Waits for an Internet connection, updates itself from GitHub, applies the current `iso/WinDots.reg` again (so registry changes pushed since the ISO was built still apply), activates Windows if it isn't yet (falling back to the firmware's key), installs the few vendor software components that are worth having (HP's Fn keys, AMD's OpenCL and support components) and turns off the driver services nothing needs (MyASUS's helpers, AMD and HP telemetry), then applies the system settings (among them the Best performance power mode plugged in and Balanced on battery, and PowerShell remoting and the `C$` admin share open to the local subnet), scheduled tasks and shortcuts that need the running OS, sets your password (so the NAS drive can sign in from Phase 2 on) and reboots, signing in automatically with it.
 

@@ -7,11 +7,12 @@
     with Windows Update, or the OEM's support page). Every third-party driver package is
     exported with pnputil into <Class>\<INF name>, NVIDIA's and the vendors' software
     components included: the folder holds everything the model might need, and WinDots
-    decides what to install from it. Point the driver prompt at the model's folder at the
-    first logon of a WinDots install.
+    decides what to install from it. Export to the USB you install from (any folder on it,
+    e.g. V:\Drivers on a Ventoy USB) and Phase 1 finds the model's folder by itself; it
+    only asks for a folder when it finds none.
 
     - Invoke-Bootstrap.ps1 installs the drivers and extensions (not NVIDIA's on a PC with an
-      NVIDIA GPU: NVCleanstall installs that driver in Phase 2).
+      NVIDIA GPU: Phase 2 installs that driver).
     - Start-Phase1.ps1 installs only the software components on its allowlist.
     - tools/Install-DriverSoftware.ps1 installs any other package from the folder by hand.
 
@@ -21,12 +22,14 @@
     Outputs one object per driver with pnputil's exit code, then a summary line.
 
 .EXAMPLE
+    .\Export-Drivers.ps1 -DriverRoot "V:\Drivers"
+
     .\Export-Drivers.ps1 -DriverRoot "\\tower.lan\TaylorNAS\Drivers"
 
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-09
+    Last Updated: 2026-12-11
 
     Requires an elevated Windows PowerShell 5.1: Get-WindowsDriver -Online refuses to run
     otherwise.
@@ -39,7 +42,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# The model name becomes a folder name, so anything a path can't hold is replaced
+# The model name becomes a folder name, so anything a path can't hold is replaced. Must match
+# Find-DriverFolder in Invoke-Bootstrap.ps1, which looks for this folder at install time.
 $Model = (Get-CimInstance -ClassName Win32_ComputerSystem).Model.Trim()
 $InvalidChars = [RegEx]::Escape(-join [System.IO.Path]::GetInvalidFileNameChars())
 $Destination = Join-Path -Path $DriverRoot -ChildPath ($Model -replace "[$InvalidChars]", "-")

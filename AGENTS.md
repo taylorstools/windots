@@ -42,19 +42,22 @@ This file is read by every coding agent; `CLAUDE.md` only imports it, so make ch
 ```
 WinPE boots
   -> startnet.cmd (baked into boot.wim), batch only
-     finds the USB by \WinDots\autounattend.xml; asks for username, password
-     (password = BitLocker PIN, 4-20 chars); writes the template to X:\Windows\Temp with the username
-     and a run ID filled in; runs setup-windots.exe /Unattend /NoReboot; finds the new OS
-     drive by the run ID in <drive>:\Windows\Panther\unattend.xml; 8.3 names off;
-     stages ProgramData\WinDots\Account\Password.txt; reboots
+     finds the USB by \WinDots\autounattend.xml; asks for Wi-Fi (optional: SSID, password),
+     username, password (password = BitLocker PIN, 4-20 chars); writes the template to
+     X:\Windows\Temp with the username and a run ID filled in; runs setup-windots.exe
+     /Unattend /NoReboot; finds the new OS drive by the run ID in
+     <drive>:\Windows\Panther\unattend.xml; 8.3 names off; stages
+     ProgramData\WinDots\Account\Password.txt (and WiFi\SSID.txt, WiFi\Password.txt); reboots
   -> Setup: account created with NO password, auto sign-in once
   -> FirstLogonCommands: password never expires, delete cached answer files,
      Register-WinDotsPhase -Phase 1 -StartNow
   -> "\WinDots\WinDots Post-Install" logon task -> Start-WinDotsPhase              Phase 1
      ProgramData\WinDots\Invoke-Bootstrap.ps1 (baked in, offline-capable): locks the
-     folder down, DPAPI-encrypts the staged password for the PC (Password.dat), drivers (folder
-     picker + pnputil; drivers and extensions only, no SoftwareComponent INFs; the folder is
-     saved to DriverFolder.txt), Internet check (if offline, asks for Ethernet or Wi-Fi from the
+     folder down, DPAPI-encrypts the staged password for the PC (Password.dat), drivers (this
+     model's Export-Drivers folder, <any drive>\..\<Model> with Drivers.csv, found by itself,
+     else a folder picker; pnputil, drivers and extensions only, no SoftwareComponent INFs; the
+     folder is saved to DriverFolder.txt), the staged Wi-Fi network added (netsh, all users;
+     staged files deleted), Internet check (if offline, asks for Ethernet or Wi-Fi from the
      taskbar and carries on once online), Update-WinDotsModule, then Invoke-GitHubScript postinstall/Start-Phase1.ps1 (same
      scope): WinDots.reg again (main's current copy), Windows activation, the allowlisted
      software components from the driver folder and driver services turned off, running-OS

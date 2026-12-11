@@ -13,8 +13,11 @@
     In order, it:
     - locks ProgramData\WinDots down to SYSTEM and Administrators,
     - encrypts the account password startnet.cmd staged in plain text and deletes it,
-    - offers to install drivers from a folder (pnputil), so Wi-Fi and Ethernet work: drivers
-      and extensions only, the software components wait for Start-Phase1.ps1's allowlist,
+    - installs this model's drivers (pnputil), so Wi-Fi and Ethernet work: from the folder
+      tools/Export-Drivers.ps1 made, found by itself on any attached drive, or else from a
+      folder you pick. Drivers and extensions only, the software components wait for
+      Start-Phase1.ps1's allowlist,
+    - adds the Wi-Fi network startnet.cmd staged, if any, then deletes its name and password,
     - checks for an Internet connection and, if there is none, asks for one (Ethernet or
       Wi-Fi from the taskbar) and carries on by itself once the PC is online,
     - updates WinDots.psm1 from GitHub and runs postinstall/Start-Phase1.ps1 in this scope.
@@ -31,7 +34,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-09
+    Last Updated: 2026-12-11
 
     Logs to ProgramData\WinDots\Logs\Phase1 <time>.log. Requires Windows PowerShell 5.1,
     run elevated.
@@ -70,15 +73,49 @@ trap {
 
 #region Functions
 
+function Find-DriverFolder {
+    <#
+    .SYNOPSIS
+        Looks on every attached drive but the system drive for this model's driver folder.
+
+    .DESCRIPTION
+        tools/Export-Drivers.ps1 exports to <DriverRoot>\<Model> and writes Drivers.csv there,
+        the model name made safe for a folder name the same way as here. This looks up to
+        three folders deep on each drive (X:\<Model>, X:\Drivers\<Model>,
+        X:\WinDots\Drivers\<Model>) for a folder with that name and a Drivers.csv in it. With
+        more than one, the newest export wins. Returns nothing when there is none.
+    #>
+    [CmdletBinding()]
+    param()
+
+    # Must match Export-Drivers.ps1
+    $Model = (Get-CimInstance -ClassName Win32_ComputerSystem).Model.Trim()
+    $InvalidChars = [RegEx]::Escape(-join [System.IO.Path]::GetInvalidFileNameChars())
+    $FolderName = $Model -replace "[$InvalidChars]", "-"
+
+    Get-PSDrive -PSProvider FileSystem |
+        Where-Object { $_.Root -ne "$env:SystemDrive\" -and (Test-Path -LiteralPath $_.Root) } |
+        ForEach-Object {
+            Get-ChildItem -LiteralPath $_.Root -Directory -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+                Where-Object Name -eq $FolderName
+        } |
+        ForEach-Object { Get-Item -LiteralPath (Join-Path $_.FullName "Drivers.csv") -ErrorAction SilentlyContinue } |
+        Sort-Object -Property LastWriteTime -Descending |
+        Select-Object -First 1 |
+        ForEach-Object { $_.DirectoryName }
+}
+
 function Install-DriverFolder {
     <#
     .SYNOPSIS
-        Asks for a folder of INF drivers and installs every one that matches this PC.
+        Installs every driver in this model's driver folder that matches this PC.
 
     .DESCRIPTION
+        The folder is the one Find-DriverFolder finds on an attached drive (the USB the
+        drivers were exported to); only when there is none does it ask for a folder.
         Adds the folder's drivers one INF at a time: pnputil run on a whole folder returns a
         single exit code, and can return 259 (nothing matched) even when packages
-        installed. On a PC with an NVIDIA GPU, Phase 2 installs its driver with NVCleanstall,
+        installed. On a PC with an NVIDIA GPU, Phase 2 installs its driver,
         so the folder's NVIDIA drivers (Test-NvidiaDriverInf) are skipped. Ends with a count
         and the devices still without a driver.
 
@@ -91,18 +128,25 @@ function Install-DriverFolder {
     [CmdletBinding()]
     param()
 
-    Write-Section "Windows Update is removed, so drivers come from a folder you pick: this model's"
-    Write-Step "harvested driver folder (on a USB stick, or the NAS if Ethernet already works)."
+    $Folder = Find-DriverFolder
 
-    if (-not (Read-YesNo "Install drivers from a folder?" -Default Yes)) {
-        return
+    if ($Folder) {
+        Write-Section "Found this model's drivers in $Folder."
     }
+    else {
+        Write-Section "No exported driver folder for this model on the attached drives. Windows Update is removed,"
+        Write-Step "so drivers come from a folder you pick (on a USB stick, or the NAS if Ethernet already works)."
 
-    $Folder = Get-FolderPicker -Description "Select the folder containing this PC's drivers"
+        if (-not (Read-YesNo "Install drivers from a folder?" -Default Yes)) {
+            return
+        }
 
-    if (-not $Folder) {
-        Write-Step "No folder selected; skipping drivers." -TextColor Yellow
-        return
+        $Folder = Get-FolderPicker -Description "Select the folder containing this PC's drivers"
+
+        if (-not $Folder) {
+            Write-Step "No folder selected; skipping drivers." -TextColor Yellow
+            return
+        }
     }
 
     Set-Content -LiteralPath (Join-Path (Get-WinDotsRoot) "DriverFolder.txt") -Value $Folder -Encoding UTF8
@@ -124,7 +168,7 @@ function Install-DriverFolder {
         $Nvidia = @($Infs | Where-Object { Test-NvidiaDriverInf -Path $_.FullName })
 
         if ($Nvidia) {
-            Write-Step "NVIDIA GPU found: Phase 2 installs its driver with NVCleanstall, so these are skipped:" -TextColor Yellow
+            Write-Step "NVIDIA GPU found: Phase 2 installs its driver, so these are skipped:" -TextColor Yellow
             $Nvidia | ForEach-Object { Write-Step "- $($_.FullName.Substring($Folder.Length).TrimStart('\'))" -TextColor Yellow }
 
             $Infs = @($Infs | Where-Object { $_.FullName -notin $Nvidia.FullName })
@@ -178,6 +222,100 @@ function Install-DriverFolder {
     }
 }
 
+function Connect-StagedWiFi {
+    <#
+    .SYNOPSIS
+        Adds a Wi-Fi profile from the credentials startnet.cmd staged, then deletes them.
+
+    .DESCRIPTION
+        The files sit on the disk before BitLocker is on, so they are deleted whether or
+        not the connection works, and straight away when there is no Wi-Fi adapter. The
+        profile is for all users and connects automatically. WPA2-Personal is tried
+        first, then WPA3-Personal for networks that only offer WPA3.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $Folder = Join-Path (Get-WinDotsRoot) "WiFi"
+
+    if (-not (Test-Path -LiteralPath (Join-Path $Folder "SSID.txt") -PathType Leaf)) {
+        return
+    }
+
+    try {
+        # Written by cmd in WinPE in the OEM code page, with a trailing line break
+        $OemEncoding = [System.Text.Encoding]::GetEncoding(437)
+        $Ssid = [System.IO.File]::ReadAllText((Join-Path $Folder "SSID.txt"), $OemEncoding).TrimEnd("`r", "`n")
+        $Key  = [System.IO.File]::ReadAllText((Join-Path $Folder "Password.txt"), $OemEncoding).TrimEnd("`r", "`n")
+
+        $Adapter = Get-NetAdapter -ErrorAction SilentlyContinue |
+            Where-Object PhysicalMediaType -eq "Native 802.11" |
+            Select-Object -First 1
+
+        if (-not $Adapter) {
+            Write-Section "No Wi-Fi adapter found (no driver?). Deleting the staged Wi-Fi credentials." -TextColor Yellow
+            return
+        }
+
+        $ProfilePath = Join-Path $Folder "Profile.xml"
+        $SsidXml     = [System.Security.SecurityElement]::Escape($Ssid)
+        $KeyXml      = [System.Security.SecurityElement]::Escape($Key)
+
+        foreach ($Authentication in "WPA2PSK", "WPA3SAE") {
+            Write-Section "Connecting to Wi-Fi network `"$Ssid`" ($Authentication)..."
+
+            @"
+<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+    <name>$SsidXml</name>
+    <SSIDConfig>
+        <SSID>
+            <name>$SsidXml</name>
+        </SSID>
+    </SSIDConfig>
+    <connectionType>ESS</connectionType>
+    <connectionMode>auto</connectionMode>
+    <MSM>
+        <security>
+            <authEncryption>
+                <authentication>$Authentication</authentication>
+                <encryption>AES</encryption>
+                <useOneX>false</useOneX>
+            </authEncryption>
+            <sharedKey>
+                <keyType>passPhrase</keyType>
+                <protected>false</protected>
+                <keyMaterial>$KeyXml</keyMaterial>
+            </sharedKey>
+        </security>
+    </MSM>
+</WLANProfile>
+"@ | Set-Content -LiteralPath $ProfilePath -Encoding UTF8
+
+            & netsh.exe wlan add profile "filename=$ProfilePath" user=all | Out-Null
+
+            if ($LASTEXITCODE -ne 0) {
+                Write-Step "netsh could not add the Wi-Fi profile (exit code $LASTEXITCODE)." -TextColor Yellow
+                continue
+            }
+
+            # The profile connects by itself when the network is in range; this just hurries it
+            & netsh.exe wlan connect "name=$Ssid" | Out-Null
+
+            if (Wait-InternetConnectivity -TimeoutSec 30) {
+                Write-Step "Connected to `"$Ssid`"." -TextColor Green
+                return
+            }
+        }
+
+        Write-Step "Could not get online through `"$Ssid`". The profile stays, in case the network is just out of range." -TextColor Yellow
+    }
+    finally {
+        $Key = $null
+        Remove-Path -Path $Folder
+    }
+}
+
 #endregion Functions
 
 #region Prerequisites
@@ -210,6 +348,8 @@ Install-DriverFolder
 #region Network
 
 Write-Heading "Network"
+
+Connect-StagedWiFi
 
 Write-Section "Checking the Internet connection..."
 
