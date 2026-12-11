@@ -43,7 +43,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-09
+    Last Updated: 2026-12-10
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -834,8 +834,10 @@ if ($Firmware -match "rEFInd") {
 
     $RestartScript = Save-WinDotsTaskScript -Name "Restart-ToNixOS.ps1"
 
-    Register-WinDotsElevatedTask -TaskName "Boot to NixOS" -Execute "powershell.exe" `
-        -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$RestartScript`"" `
+    # Through the launcher's /hidden: powershell.exe on its own flashes a console window
+    # before -WindowStyle Hidden takes effect
+    Register-WinDotsElevatedTask -TaskName "Boot to NixOS" -Execute $Launcher `
+        -Argument "/hidden powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$RestartScript`"" `
         -Description "Sets rEFInd's next boot to NixOS and restarts."
 
     $NixIcon = @(Save-GitHubFile -Files "postinstall/Icons/NixOS.ico" -DownloadDirectory $IconFolder)[0]
