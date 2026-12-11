@@ -9,6 +9,8 @@
     run by the WinDots Post-Install logon task at the next sign-in.
 
     Software:
+    - winget itself first, to the newest stable release when the image's is older
+      (Update-Winget),
     - the winget apps in $Apps, machine-wide wherever the package offers it,
     - Claude's tray icon off, so closing its window quits it (Disable-ClaudeTrayIcon),
     - AutoHotkey's startup script (postinstall/WinDots.ahk) and its Startup shortcut,
@@ -21,7 +23,9 @@
     - Phase 1's driver services turned off again, for those that only appear after its
       reboot or with the NVIDIA driver (Disable-WinDotsDriverService),
     - Store apps the drivers pulled in removed (HP System Information, Synaptics' HP
-      touchpad app).
+      touchpad app),
+    - updates to the Microsoft Store's apps started, to finish in the background
+      (Start-StoreAppUpdate).
 
     A winget package whose download no longer matches its manifest's hash (Chrome, between a
     release and the manifest update) is installed anyway, from its manifest with the new hash
@@ -114,6 +118,75 @@ function Wait-Winget {
     }
 
     $false
+}
+
+function Update-Winget {
+    <#
+    .SYNOPSIS
+        Updates winget (App Installer) to the newest stable release when the installed one
+        is older.
+
+    .DESCRIPTION
+        The image's App Installer is as old as the ISO, and Store updates aren't waited for.
+        winget before 1.29 quits with "internal error" (0x8A150001) and nothing in its log
+        whenever it installs from a local manifest, as Install-WingetAppIgnoringHash does:
+        removing the download's Internet mark fails (winget-cli PR 6127). Installs the
+        release's msixbundle and its dependencies from GitHub for this user. A failure only
+        warns, so the apps still install with the winget there is.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $Installed = [version]((& winget.exe --version | Out-String).Trim() -replace '^v', '')
+    $Response  = Save-WebFile -Uri "https://api.github.com/repos/microsoft/winget-cli/releases/latest" -Quiet
+
+    if (-not $Response) {
+        Write-Step "Could not check for a newer winget; keeping $Installed." -TextColor Yellow
+        return
+    }
+
+    $Release = $Response.Content | ConvertFrom-Json
+    $Latest  = [version]($Release.tag_name -replace '^v', '')
+
+    if ($Installed -ge $Latest) {
+        Write-Step "winget $Installed is the newest."
+        return
+    }
+
+    Write-Step "Updating winget from $Installed to $Latest..."
+
+    $Work = Join-Path $env:TEMP "WinDots-Winget"
+    Remove-Path -Path $Work
+
+    try {
+        $BundleUrl     = ($Release.assets | Where-Object name -like "*.msixbundle" | Select-Object -First 1).browser_download_url
+        $DependencyUrl = ($Release.assets | Where-Object name -eq "DesktopAppInstaller_Dependencies.zip").browser_download_url
+
+        $Bundle = if ($BundleUrl) { Save-WebFile -Uri $BundleUrl -DownloadDirectory $Work }
+        $Zip    = if ($DependencyUrl) { Save-WebFile -Uri $DependencyUrl -DownloadDirectory $Work }
+
+        if (-not $Bundle -or -not $Zip) {
+            throw "The release's files did not download."
+        }
+
+        # The zip holds arm64, x64 and x86 folders of VCLibs and the Windows App Runtime
+        $Architecture = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+        $Expanded     = Join-Path $Work "Dependencies"
+        Expand-Archive -LiteralPath $Zip -DestinationPath $Expanded -Force
+
+        $Dependencies = @(Get-ChildItem -LiteralPath (Join-Path $Expanded $Architecture) -Filter "*.appx" -File |
+            Select-Object -ExpandProperty FullName)
+
+        Add-AppxPackage -Path $Bundle -DependencyPath $Dependencies -ForceApplicationShutdown -ErrorAction Stop
+
+        Write-Step "winget is now $((& winget.exe --version | Out-String).Trim())."
+    }
+    catch {
+        Write-Step "Could not update winget ($($_.Exception.Message)); keeping $Installed." -TextColor Yellow
+    }
+    finally {
+        Remove-Path -Path $Work
+    }
 }
 
 function Install-WingetApp {
@@ -300,6 +373,55 @@ function Remove-UnwantedStoreApp {
     }
     else {
         Write-Step "None installed."
+    }
+}
+
+function Start-StoreAppUpdate {
+    <#
+    .SYNOPSIS
+        Has the Microsoft Store look for updates to its apps and start them.
+
+    .DESCRIPTION
+        Uses the Store's own install manager (AppInstallManager.SearchForAllUpdatesAsync),
+        which starts every update it finds; the Store downloads and installs them in the
+        background while the rest of the phase runs, Windows Terminal's included (its window
+        stays open). VRRM Imaging's MDM bridge (UpdateScanMethod) would need a SYSTEM task;
+        this runs as the signed-in user. A failure only warns.
+    #>
+    [CmdletBinding()]
+    param(
+        [int]$TimeoutSeconds = 180
+    )
+
+    try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime
+        $null    = [Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManager, Windows.ApplicationModel.Store.Preview, ContentType = WindowsRuntime]
+        $Manager = New-Object -TypeName Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallManager
+
+        # 5.1 can't await a WinRT operation; AsTask turns it into a .NET task
+        $AsTask = [System.WindowsRuntimeSystemExtensions].GetMethods() |
+            Where-Object { $_.Name -eq "AsTask" -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } |
+            Select-Object -First 1
+
+        $ItemType = [System.Collections.Generic.IReadOnlyList[Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallItem]]
+        $Search   = $AsTask.MakeGenericMethod($ItemType).Invoke($null, @($Manager.SearchForAllUpdatesAsync()))
+
+        if (-not $Search.Wait($TimeoutSeconds * 1000)) {
+            Write-Step "The Store didn't finish looking for updates within $TimeoutSeconds seconds." -TextColor Yellow
+            return
+        }
+
+        $Started = @($Search.Result)
+
+        if ($Started) {
+            Write-Step "The Store is updating $($Started.Count) apps in the background."
+        }
+        else {
+            Write-Step "The Store's apps are up to date."
+        }
+    }
+    catch {
+        Write-Step "The Store could not look for updates: $($_.Exception.Message)" -TextColor Yellow
     }
 }
 
@@ -835,6 +957,17 @@ function Wait-SystemDriveEncryption {
     $Empty    = [string][char]0x2591
     $Color    = [Console]::ForegroundColor
 
+    # [Console]::Write encodes with the code page this PowerShell started with; a tool that
+    # switched the console to another one since (UTF-8) turns the blocks into "?" boxes.
+    # Setting the encoding sets the console's code page to match. Only the bar's look
+    # depends on it, so a failure doesn't stop the wait.
+    try {
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    }
+    catch {
+        Write-Step "Could not set the console to UTF-8; the progress bar may show ? boxes." -TextColor Yellow
+    }
+
     [Console]::WriteLine("")
 
     while ($true) {
@@ -899,6 +1032,8 @@ if (-not (Wait-Winget)) {
     Exit-WinDots -Message "winget did not become ready. Sign out and back in to run Phase 2 again."
 }
 
+Update-Winget
+
 # winget, machine-wide MSI first; else a machine-wide installer of any type; per-user only as
 # a last resort. winget picks the user scope when a package offers both, so always pass it.
 $Apps = @(
@@ -961,6 +1096,10 @@ Disable-WinDotsDriverService
 
 Write-Section "Removing Store apps that came with the drivers..."
 Remove-UnwantedStoreApp
+
+# After winget's last use (the NVIDIA step): the Store updates App Installer too
+Write-Section "Starting Microsoft Store app updates..."
+Start-StoreAppUpdate
 
 $Failed = @($Results | Where-Object Status -eq "Failed")
 

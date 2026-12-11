@@ -9,7 +9,9 @@
 # step passes no --accept-*-agreements and stops at the first agreement prompt.
 disable = ["system", "winget"]
 assume_yes = true
-no_retry = true
+# Never ask what to do after a step fails (no_retry before topgrade 18, which fails the
+# whole file now)
+ask_retry = false
 # No notification of its own at the end of a run (topgrade 17.3.0 and later):
 # Invoke-Topgrade.ps1 sends one when the run fails, under the same name as WinDots' others
 notify_end = "never"
