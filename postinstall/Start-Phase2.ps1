@@ -13,7 +13,15 @@
     - AutoHotkey's startup script (postinstall/WinDots.ahk) and its Startup shortcut,
     - topgrade's config (postinstall/topgrade.toml) and its logon + daily task,
     - a task that keeps removing the desktop shortcuts installers add (logon + every 30 min),
-    - NVCleanstall, run without installing it, when an NVIDIA GPU is present (interactive).
+    - NVCleanstall, run without installing it, when an NVIDIA GPU is present (interactive),
+    - Phase 1's driver services turned off again, for those that only appear after its
+      reboot or with the NVIDIA driver (Disable-WinDotsDriverService),
+    - Store apps the drivers pulled in removed (HP System Information, Synaptics' HP
+      touchpad app).
+
+    A winget package whose download no longer matches its manifest's hash (Chrome, between a
+    release and the manifest update) is installed anyway, from its manifest with the new hash
+    (Install-WingetAppIgnoringHash).
 
     Then, at the very end, with the account password Phase 1 set (asked for here, and set
     again, only when its stored copy is gone):
@@ -34,7 +42,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-07
+    Last Updated: 2026-12-11
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -114,9 +122,11 @@ function Install-WingetApp {
         [object[]]$App
     )
 
-    # winget's codes for "already installed / nothing to upgrade" and "reboot to finish"
+    # winget's codes for "already installed / nothing to upgrade", "reboot to finish" and
+    # "installer hash does not match" (0x8A150011)
     $AlreadyInstalled = @(-1978335189, -1978335135)
     $RebootRequired   = @(-1978334967, 3010)
+    $HashMismatch     = -1978335215
 
     $App | ForEach-Object {
         Write-Section "Installing $($_.Id)..."
@@ -124,12 +134,167 @@ function Install-WingetApp {
         & winget.exe install --id $_.Id --exact --source winget --silent `
             --accept-package-agreements --accept-source-agreements --disable-interactivity @($_.ExtraArgs)
 
-        $Status = if ($LASTEXITCODE -eq 0) { "Installed" }
-            elseif ($LASTEXITCODE -in $AlreadyInstalled) { "AlreadyInstalled" }
-            elseif ($LASTEXITCODE -in $RebootRequired) { "RebootRequired" }
+        $ExitCode = $LASTEXITCODE
+
+        if ($ExitCode -eq $HashMismatch) {
+            Write-Step "The download doesn't match winget's hash (a release newer than winget's manifest); installing it anyway..." -TextColor Yellow
+            $Retry = Install-WingetAppIgnoringHash -App $_
+
+            if ($null -ne $Retry) {
+                $ExitCode = $Retry
+            }
+        }
+
+        $Status = if ($ExitCode -eq 0) { "Installed" }
+            elseif ($ExitCode -in $AlreadyInstalled) { "AlreadyInstalled" }
+            elseif ($ExitCode -in $RebootRequired) { "RebootRequired" }
             else { "Failed" }
 
-        [pscustomobject]@{ Id = $_.Id; Status = $Status; ExitCode = $LASTEXITCODE }
+        [pscustomobject]@{ Id = $_.Id; Status = $Status; ExitCode = $ExitCode }
+    }
+}
+
+function Install-WingetAppIgnoringHash {
+    <#
+    .SYNOPSIS
+        Installs a winget package whose download no longer matches its manifest's hash.
+        Returns winget's exit code, or nothing when it couldn't try.
+
+    .DESCRIPTION
+        Packages that download from a vendor's "latest version" link (Google Chrome) fail
+        whenever the vendor releases before the winget-pkgs manifest catches up. winget's own
+        --ignore-security-hash is refused when running as administrator, as Phase 2 does, so
+        this gets the same result another way: it reads the manifest's version and both hashes
+        from winget's newest log, downloads that version's manifest from the winget-pkgs
+        repository, puts in the hash of what was actually downloaded, and installs from it
+        (--manifest; the LocalManifestFiles admin setting is on only meanwhile).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [object]$App
+    )
+
+    $LogFolder = Join-Path $env:LOCALAPPDATA "Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir"
+    $Log = Get-ChildItem -LiteralPath $LogFolder -Filter "WinGet-*.log" -File -ErrorAction SilentlyContinue |
+        Sort-Object -Property LastWriteTime |
+        Select-Object -Last 1
+
+    $Text = if ($Log) { [System.IO.File]::ReadAllText($Log.FullName) } else { "" }
+
+    if ($Text -notmatch 'Manifest fields: Name \[[^\]]*\], Version \[([^\]]+)\]') {
+        Write-Step "Could not find the package version in winget's log." -TextColor Yellow
+        return
+    }
+
+    $Version = $Matches[1]
+
+    if ($Text -notmatch 'SHA256 in manifest \[([0-9A-Fa-f]{64})\] does not match download \[([0-9A-Fa-f]{64})\]') {
+        Write-Step "Could not find the hashes in winget's log." -TextColor Yellow
+        return
+    }
+
+    $Expected = $Matches[1]
+    $Actual   = $Matches[2]
+
+    # winget-pkgs keeps each version's manifest in manifests/<first letter>/<Id with dots as folders>/<version>
+    $ManifestPath = "manifests/{0}/{1}/{2}" -f $App.Id.Substring(0, 1).ToLower(), ($App.Id -replace '\.', '/'), $Version
+    $Listing = Save-WebFile -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$ManifestPath" -Quiet
+
+    if (-not $Listing) {
+        Write-Step "Could not get the $Version manifest from winget-pkgs." -TextColor Yellow
+        return
+    }
+
+    $ManifestFolder = Join-Path $env:TEMP "WinDots-Manifest-$($App.Id)"
+    Remove-Path -Path $ManifestFolder
+
+    $Files = @(
+        # In parentheses: 5.1's ConvertFrom-Json passes a JSON array on as one object
+        ($Listing.Content | ConvertFrom-Json) |
+            Where-Object { $_.name -like "*.yaml" } |
+            ForEach-Object { Save-WebFile -Uri $_.download_url -DownloadDirectory $ManifestFolder }
+    )
+
+    $Patched = @(
+        $Files | Where-Object { $_ } | ForEach-Object {
+            $Yaml = [System.IO.File]::ReadAllText($_)
+
+            # -replace ignores case: manifests write hashes in upper case, the log in lower
+            if ($Yaml -match [regex]::Escape($Expected)) {
+                [System.IO.File]::WriteAllText($_, ($Yaml -replace [regex]::Escape($Expected), $Actual), (New-Object System.Text.UTF8Encoding($false)))
+                $_
+            }
+        }
+    )
+
+    if (-not $Patched) {
+        Write-Step "The downloaded manifest doesn't have the hash winget expected; not installing." -TextColor Yellow
+        Remove-Path -Path $ManifestFolder
+        return
+    }
+
+    & winget.exe settings --enable LocalManifestFiles | Out-Null
+
+    try {
+        & winget.exe install --manifest $ManifestFolder --silent `
+            --accept-package-agreements --accept-source-agreements --disable-interactivity @($App.ExtraArgs) | Out-Null
+
+        $LASTEXITCODE
+    }
+    finally {
+        & winget.exe settings --disable LocalManifestFiles | Out-Null
+        Remove-Path -Path $ManifestFolder
+    }
+}
+
+function Remove-UnwantedStoreApp {
+    <#
+    .SYNOPSIS
+        Removes Store apps that drivers pull in, for all users, and keeps Windows from
+        provisioning them again.
+
+    .DESCRIPTION
+        Runs after Phase 1's reboot, by which time the drivers have brought them in. Each one
+        is removed for every user and from the provisioned packages, and its package family
+        is marked Deprovisioned, so new users and feature updates don't get it back.
+        - HP System Information (AD2F1837.HPSystemInformation): comes with HP's hotkey
+          support, for Fn+Esc.
+        - Synaptics' HP touchpad app (SynapticsIncorporated.SynHPCommercialDApp): comes with
+          the touchpad driver; Windows Settings covers the touchpad without it.
+    #>
+    [CmdletBinding()]
+    param(
+        [string[]]$Name = @("AD2F1837.HPSystemInformation", "SynapticsIncorporated.SynHPCommercialDApp")
+    )
+
+    $Deprovisioned = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Deprovisioned"
+
+    $Removed = @(
+        # A failure only warns: Phase 2 goes on without it
+        foreach ($AppName in $Name) {
+            try {
+                Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object DisplayName -eq $AppName | ForEach-Object {
+                    Remove-AppxProvisionedPackage -Online -PackageName $_.PackageName -AllUsers -ErrorAction Stop | Out-Null
+                }
+
+                foreach ($Package in @(Get-AppxPackage -AllUsers -Name $AppName -ErrorAction Stop)) {
+                    New-Item -Path (Join-Path $Deprovisioned $Package.PackageFamilyName) -Force | Out-Null
+                    Remove-AppxPackage -Package $Package.PackageFullName -AllUsers -ErrorAction Stop
+                    $AppName
+                }
+            }
+            catch {
+                Write-Step "Could not remove $($AppName): $($_.Exception.Message)" -TextColor Yellow
+            }
+        }
+    )
+
+    if ($Removed) {
+        Write-Step "Removed: $(($Removed | Sort-Object -Unique) -join ', ')."
+    }
+    else {
+        Write-Step "None installed."
     }
 }
 
@@ -542,6 +707,14 @@ Register-DesktopShortcutTask
 
 Write-Section "NVIDIA driver..."
 Install-NvidiaDriver
+
+# Again after Phase 1's: some driver services only appear after the reboot (HP's audio
+# analytics) or with the NVIDIA driver just installed (NVWMI)
+Write-Section "Turning off driver services nothing here needs..."
+Disable-WinDotsDriverService
+
+Write-Section "Removing Store apps that came with the drivers..."
+Remove-UnwantedStoreApp
 
 $Failed = @($Results | Where-Object Status -eq "Failed")
 

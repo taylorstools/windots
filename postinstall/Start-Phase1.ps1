@@ -43,7 +43,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-10
+    Last Updated: 2026-12-11
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -418,20 +418,6 @@ Invoke-WindowsActivation | Out-Null
 # graphics driver). tools/Install-DriverSoftware.ps1 adds any other by hand.
 $DriverSoftware = @("hpqkbsoftwarecompnent.inf", "amdocl*.inf", "amdwin*.inf")
 
-# Services that come with drivers but do nothing needed here. ASUS's System Control
-# Interface driver runs the Fn keys and keyboard backlight through ASUSOptimization (left
-# on) and brings MyASUS's helpers with it. The DialPad service only matters on ProArt
-# models with a DialPad. The rest are crash reporting, telemetry and support for vendor
-# apps. A service that isn't there is skipped.
-$DriverServicesOff = @(
-    "AsusAppService", "ASUSSoftwareManager", "ASUSSwitch", "ASUSSystemAnalysis", "ASUSSystemDiagnosis",
-    "AsusDialPadService",
-    "AMD Crash Defender Service", "AmdPpkgSvc", "AMD External Events Utility", "amdpmfservice",
-    "DolbyDAXAPI",
-    "HPAudioAnalytics",
-    "RstMwService"
-)
-
 $DriverFolderFile = Join-Path (Get-WinDotsRoot) "DriverFolder.txt"
 $DriverFolder = if (Test-Path -LiteralPath $DriverFolderFile) {
     (Get-Content -LiteralPath $DriverFolderFile -TotalCount 1).Trim()
@@ -464,33 +450,9 @@ elseif ($DriverFolder) {
     Write-Step "The driver folder ($DriverFolder) isn't reachable; no vendor software installed." -TextColor Yellow
 }
 
+# Phase 2 runs this again, for the ones that only appear after the reboot
 Write-Section "Turning off driver services nothing here needs..."
-
-$TurnedOff = @(
-    foreach ($Name in $DriverServicesOff) {
-        $Service = Get-Service -Name $Name -ErrorAction SilentlyContinue
-
-        if (-not $Service) {
-            continue
-        }
-
-        try {
-            Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop
-            Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
-            $Service.DisplayName
-        }
-        catch {
-            Write-Step "Could not turn off $($Service.DisplayName): $($_.Exception.Message)" -TextColor Yellow
-        }
-    }
-)
-
-if ($TurnedOff) {
-    Write-Step "Turned off: $($TurnedOff -join ', ')."
-}
-else {
-    Write-Step "None of them are installed."
-}
+Disable-WinDotsDriverService
 
 #endregion Driver software
 

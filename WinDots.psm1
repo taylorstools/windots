@@ -2028,6 +2028,69 @@ function Get-InfClass {
     $Class.Trim()
 }
 
+function Disable-WinDotsDriverService {
+    <#
+    .SYNOPSIS
+        Turns off (Disabled, and stops) services that come with drivers but do nothing needed
+        here. A service that isn't there is skipped.
+
+    .DESCRIPTION
+        Run in Phase 1 and again in Phase 2: some only appear after the reboot between them
+        (HP's audio analytics, from the hotkey software component) or with the NVIDIA driver
+        Phase 2 installs (NVWMI).
+
+        - ASUS: the System Control Interface driver runs the Fn keys and keyboard backlight
+          through ASUSOptimization (left on) and brings MyASUS's helpers with it. The DialPad
+          service only matters on ProArt models with a DialPad.
+        - AMD, Dolby, HP: crash reporting, telemetry and support for vendor apps.
+        - Intel: RST's middleware service, for Intel's storage app.
+        - NVIDIA: NVWMI, a WMI provider for managing workstation GPUs from scripts.
+
+        Writes a line with what was turned off.
+
+    .EXAMPLE
+        Disable-WinDotsDriverService
+    #>
+    [CmdletBinding()]
+    param(
+        [string[]]$Name = @(
+            "AsusAppService", "ASUSSoftwareManager", "ASUSSwitch", "ASUSSystemAnalysis", "ASUSSystemDiagnosis",
+            "AsusDialPadService",
+            "AMD Crash Defender Service", "AmdPpkgSvc", "AMD External Events Utility", "amdpmfservice",
+            "DolbyDAXAPI",
+            "HPAudioAnalytics",
+            "RstMwService",
+            "NVWMI"
+        )
+    )
+
+    $TurnedOff = @(
+        foreach ($ServiceName in $Name) {
+            $Service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+
+            if (-not $Service -or ($Service.StartType -eq "Disabled" -and $Service.Status -eq "Stopped")) {
+                continue
+            }
+
+            try {
+                Set-Service -Name $ServiceName -StartupType Disabled -ErrorAction Stop
+                Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
+                $Service.DisplayName
+            }
+            catch {
+                Write-Step "Could not turn off $($Service.DisplayName): $($_.Exception.Message)" -TextColor Yellow
+            }
+        }
+    )
+
+    if ($TurnedOff) {
+        Write-Step "Turned off: $($TurnedOff -join ', ')."
+    }
+    else {
+        Write-Step "None to turn off."
+    }
+}
+
 function Get-WinDotsHiddenCommand {
     <#
     .SYNOPSIS
