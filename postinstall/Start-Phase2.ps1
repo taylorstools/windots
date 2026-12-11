@@ -155,6 +155,10 @@ function Update-Winget {
 
     Write-Step "Updating winget from $Installed to $Latest..."
 
+    # Expand-Archive's and Add-AppxPackage's progress bars stay at the top of the window
+    # after they finish, for the rest of the phase; the steps say what is happening
+    $ProgressPreference = "SilentlyContinue"
+
     $Work = Join-Path $env:TEMP "WinDots-Winget"
     Remove-Path -Path $Work
 
