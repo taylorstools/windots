@@ -746,6 +746,7 @@ foreach ($Driver in $OldDrivers) {
 - Full-quality wallpaper: `Control Panel\Desktop` `JPEGImportQuality` = 100
 - No low-disk-space nags: `...\Policies\Explorer` `NoLowDiskSpaceChecks` = 1
 - AutoPlay off: `...\Explorer\AutoplayHandlers` `DisableAutoplay` = 1
+- Preview pane on: `...\Explorer\Modules\GlobalSettings\DetailsContainer` `DetailsContainer` = hex `02,00,00,00,01,00,00,00` (`01,00,00,00,02,...` is the Details pane; checked on the Claude VM 2026-12-11, new windows pick it up), plus the TXT previewer on text/code extensions in HKLM `SOFTWARE\Classes\.ext\shellex\{8895b1c6-...}`. No PDF preview (Edge's previewer is gone), no Office preview without Office.
 - Sudo: HKLM `SOFTWARE\Microsoft\Windows\CurrentVersion\Sudo` `Enabled` = **1** (force new window, Microsoft's recommended mode). 3 = inline, which lets an unelevated process in the same console feed input to the elevated one; only use it if you accept that risk. With the Terminal (Admin) shortcut, new-window mode costs little.
 - Background apps, second half of the toggle: HKCU `SOFTWARE\Microsoft\Windows\CurrentVersion\Search` `BackgroundAppGlobalToggle` = 0. Settings writes this alongside `BackgroundAccessApplications\GlobalUserDisabled` = 1, which the preset already sets as an NTLite tweak. Set both so they match. (Taylor's old setup script)
 

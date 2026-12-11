@@ -261,6 +261,64 @@ Windows Registry Editor Version 5.00
 "VerbHandler"="{f3d06e7c-1e45-4a26-847e-f9fcdee59be0}"
 "VerbName"="copyaspath"
 
+; --- Preview pane: text and code files show their first lines (the built-in Windows TXT
+;     Previewer). By default only PerceivedType=text types (.txt, .xml, .ini, .csv) and
+;     .bat/.cmd/.reg preview. Set on the extension key, which Explorer checks before the
+;     ProgID, so it stays when an editor takes the file association. ---
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.ps1\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.psm1\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.psd1\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.md\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.json\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.log\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.yml\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.yaml\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.toml\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.ahk\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.nix\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.sh\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.py\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.js\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.ts\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.css\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.cfg\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Classes\.conf\shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}]
+@="{1531d583-8375-4d3f-b5fb-d23bbd169f22}"
+
 ; =====================================================================================
 ; SYSTEM (CurrentControlSet is rewritten to the image's current control set)
 ; =====================================================================================
@@ -399,6 +457,11 @@ Windows Registry Editor Version 5.00
 
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\OperationStatusManager]
 "EnthusiastMode"=dword:00000001
+
+; File Explorer opens with the Preview pane (Alt+P). 01,00,00,00,02,00,00,00 would be the
+; Details pane (Alt+Shift+P); only one of the two shows at a time.
+[HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\DetailsContainer]
+"DetailsContainer"=hex:02,00,00,00,01,00,00,00
 
 [HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\NamingTemplates]
 "ShortcutNameTemplate"="\"%s.lnk\""
