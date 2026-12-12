@@ -24,6 +24,9 @@
       reboot or with the NVIDIA driver (Disable-WinDotsDriverService),
     - Store apps the drivers pulled in removed (HP System Information, Synaptics' HP
       touchpad app),
+    - the component store cleaned up, superseded versions removed too (DISM
+      /StartComponentCleanup /ResetBase), then Disk Cleanup with VRRM Imaging's handlers
+      (cleanmgr /sagerun:1), with no time limit (end either in Task Manager if needed),
     - updates to the Microsoft Store's apps started, to finish in the background
       (Start-StoreAppUpdate).
 
@@ -426,6 +429,96 @@ function Start-StoreAppUpdate {
     }
     catch {
         Write-Step "The Store could not look for updates: $($_.Exception.Message)" -TextColor Yellow
+    }
+}
+
+function Invoke-ComponentStoreCleanup {
+    <#
+    .SYNOPSIS
+        Cleans up the component store and removes superseded component versions.
+
+    .DESCRIPTION
+        DISM /StartComponentCleanup /ResetBase, as VRRM Imaging runs it plus /ResetBase:
+        installed updates can't be uninstalled afterwards, which costs nothing without
+        Windows Update. No time limit: DISM can be ended in Task Manager, which shows here
+        as a non-zero exit code.
+    #>
+    [CmdletBinding()]
+    param()
+
+    # -NoNewWindow shows DISM's progress live in this window
+    $Cleanup = Start-Process -FilePath "$env:SystemRoot\System32\dism.exe" `
+        -ArgumentList "/Online", "/Cleanup-Image", "/StartComponentCleanup", "/ResetBase" `
+        -NoNewWindow -Wait -PassThru
+
+    if ($Cleanup.ExitCode -ne 0) {
+        Write-Step "DISM exited with code $($Cleanup.ExitCode)." -TextColor Yellow
+    }
+    else {
+        Write-Step "Component store cleaned up." -TextColor Green
+    }
+}
+
+function Invoke-DiskCleanup {
+    <#
+    .SYNOPSIS
+        Runs Disk Cleanup with VRRM Imaging's handlers.
+
+    .DESCRIPTION
+        cleanmgr /sagerun:1 runs each handler whose StateFlags0001 is 2. Only the handlers
+        this build of Windows has get the value, so no empty keys are created for the rest.
+        No time limit: cleanmgr can be ended in Task Manager.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $VolumeCaches = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches"
+
+    $Handlers = @(
+        "Active Setup Temp Folders"
+        "BranchCache"
+        "D3D Shader Cache"
+        "Delivery Optimization Files"
+        "Device Driver Packages"
+        "Diagnostic Data Viewer database files"
+        "Downloaded Program Files"
+        "Internet Cache Files"
+        "Language Pack"
+        "Memory Dump Files"
+        "Old ChkDsk Files"
+        "Previous Installations"
+        "Recycle Bin"
+        "RetailDemo Offline Content"
+        "Service Pack Cleanup"
+        "Setup Log Files"
+        "System error memory dump files"
+        "System error minidump files"
+        "Temporary Files"
+        "Temporary Setup Files"
+        "Thumbnail Cache"
+        "Update Cleanup"
+        "Upgrade Discarded Files"
+        "User file versions"
+        "Windows Defender"
+        "Windows Error Reporting Archive Files"
+        "Windows Error Reporting Files"
+        "Windows Error Reporting Queue Files"
+        "Windows Error Reporting System Archive Files"
+        "Windows Error Reporting System Queue Files"
+    )
+
+    $Handlers |
+        ForEach-Object { Join-Path $VolumeCaches $_ } |
+        Where-Object { Test-Path -LiteralPath $_ } |
+        ForEach-Object { Set-RegValue -Path $_ -Name "StateFlags0001" -Value 2 -Type DWord }
+
+    $Cleanup = Start-Process -FilePath "$env:SystemRoot\System32\cleanmgr.exe" -ArgumentList "/sagerun:1" -Wait -PassThru
+
+    if ($Cleanup.ExitCode -ne 0) {
+        Write-Step "Disk Cleanup exited with code $($Cleanup.ExitCode)." -TextColor Yellow
+    }
+    else {
+        Write-Step "Disk Cleanup finished." -TextColor Green
     }
 }
 
@@ -1141,6 +1234,14 @@ Disable-WinDotsDriverService
 
 Write-Section "Removing Store apps that came with the drivers..."
 Remove-UnwantedStoreApp
+
+# Last of the software steps, but before the Store updates start: Disk Cleanup's Delivery
+# Optimization handler would empty the cache their downloads use
+Write-Section "Cleaning up the Windows component store..."
+Invoke-ComponentStoreCleanup
+
+Write-Section "Running Disk Cleanup..."
+Invoke-DiskCleanup
 
 # After winget's last use (the NVIDIA step): the Store updates App Installer too
 Write-Section "Starting Microsoft Store app updates..."
