@@ -11,6 +11,8 @@
     Software:
     - winget itself first, to the newest stable release when the image's is older
       (Update-Winget),
+    - the Microsoft Store when the image has none (IoT Enterprise LTSC): wsreset -i, waited
+      for up to 15 minutes (Install-MicrosoftStore; a note at the end if it fails),
     - the winget apps in $Apps, machine-wide wherever the package offers it,
     - Claude's tray icon off, so closing its window quits it (Disable-ClaudeTrayIcon),
     - AutoHotkey's startup script (postinstall/WinDots.ahk) and its Startup shortcut,
@@ -54,7 +56,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-11
+    Last Updated: 2026-12-12
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -194,6 +196,50 @@ function Update-Winget {
     finally {
         Remove-Path -Path $Work
     }
+}
+
+function Install-MicrosoftStore {
+    <#
+    .SYNOPSIS
+        Installs the Microsoft Store when the image has none (IoT Enterprise LTSC).
+
+    .DESCRIPTION
+        wsreset -i downloads the current Store from Microsoft and installs it in the
+        background. Microsoft doesn't document the switch; massgrave gives it as the way to
+        add the Store to LTSC 2024. wsreset returns before the install is done, so this
+        waits for the Store's package to appear: it may install App Installer too, which
+        winget runs from, so it should be done before winget installs anything.
+
+        Returns why the Store wasn't installed, or nothing.
+    #>
+    [CmdletBinding()]
+    param(
+        [int]$TimeoutMinutes = 15
+    )
+
+    if (Get-AppxPackage -Name "Microsoft.WindowsStore") {
+        Write-Step "The Microsoft Store is already installed."
+        return
+    }
+
+    try {
+        Start-Process -FilePath "$env:SystemRoot\System32\wsreset.exe" -ArgumentList "-i" -ErrorAction Stop
+    }
+    catch {
+        return "wsreset -i did not start: $($_.Exception.Message)"
+    }
+
+    Write-Step "wsreset -i started; waiting for the Store to install (up to $TimeoutMinutes minutes)..."
+    $Deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+
+    while (-not (Get-AppxPackage -Name "Microsoft.WindowsStore")) {
+        if ((Get-Date) -gt $Deadline) {
+            return "it still wasn't installed after $TimeoutMinutes minutes."
+        }
+        Start-Sleep -Seconds 10
+    }
+
+    Write-Step "The Microsoft Store is installed." -TextColor Green
 }
 
 function Install-WingetApp {
@@ -1172,6 +1218,13 @@ if (-not (Wait-Winget)) {
 
 Update-Winget
 
+Write-Section "Microsoft Store..."
+$StoreFailure = Install-MicrosoftStore
+
+if ($StoreFailure) {
+    Write-Step "The Microsoft Store was not installed: $StoreFailure" -TextColor Yellow
+}
+
 # winget, machine-wide MSI first; else a machine-wide installer of any type; per-user only as
 # a last resort. winget picks the user scope when a package offers both, so always pass it.
 $Apps = @(
@@ -1302,6 +1355,10 @@ Write-Heading "WinDots Complete" -TextColor Green -BorderColor Green
 
 if ($NvidiaFailure) {
     Write-Section "The NVIDIA driver was not installed; install it by hand. $NvidiaFailure" -TextColor Red
+}
+
+if ($StoreFailure) {
+    Write-Section "The Microsoft Store was not installed: $StoreFailure Run wsreset -i from an elevated PowerShell to try again." -TextColor Yellow
 }
 
 if ($Failed) {

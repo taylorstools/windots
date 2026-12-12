@@ -864,6 +864,8 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 
 - USB install (`startnet.cmd`, external NVMe on the laptop): does Windows run as a portable workspace when it boots from USB (TPM not used, internal disks offline, hibernate off)? If so, Phase 2's BitLocker TPM+PIN fails at the end and needs a USB branch.
 
+- Microsoft Store on LTSC (Phase 2's `Install-MicrosoftStore`, `wsreset -i`): check it installs within the 15 minutes, that it updates itself and installs apps, and whether it also brought App Installer or Store Purchase. If `wsreset -i` doesn't work on IoT Enterprise LTSC, the fallback is abbodi1406's offline Store package (https://github.com/stdin82/htfx/releases), added in NTLite.
+
 ## Full registry values
 
 Formerly `WinDots-26H2Pro.reg`. `TaskbarDa` and the Widgets `AllowNewsAndInterests` policy were already removed (UCPD-protected). Save as UTF-16 LE with BOM if writing it back out as a `.reg` for `reg import`.
