@@ -52,9 +52,10 @@ echo The WinDots USB is a USB disk too: check the size before you pick one.
 > "%DiskScript%" echo list disk
 diskpart /s "%DiskScript%"
 
+echo(
 :AskUsbDisk
 set "UsbDisk="
-set /p "UsbDisk=%Indent%Number of the USB disk to install to: "
+set /p "UsbDisk=Number of the USB disk to install to: "
 if not defined UsbDisk goto AskUsbDisk
 
 :: Digits only (same check as the username's below)
@@ -73,9 +74,31 @@ endlocal
 (
     echo select disk %UsbDisk%
     echo detail disk
+    echo list disk
 ) > "%DiskScript%"
 diskpart /s "%DiskScript%" > "%DiskInfo%"
-type "%DiskInfo%"
+
+:: Only the disk's model and size go on screen. The model is the line after "Disk N is
+:: now the selected disk."; the size is on the selected disk's row of list disk, which
+:: diskpart marks with *.
+set "DiskModel="
+set "DiskSize="
+set "ModelNext="
+for /f "usebackq delims=" %%L in ("%DiskInfo%") do (
+    if defined ModelNext if not defined DiskModel set "DiskModel=%%L"
+    if "%%L"=="Disk %UsbDisk% is now the selected disk." set "ModelNext=1"
+)
+for /f "tokens=5,6" %%a in ('type "%DiskInfo%" ^| find "* Disk %UsbDisk% "') do set "DiskSize=%%a %%b"
+
+if not defined DiskModel (
+    echo(    There is no disk %UsbDisk%.
+    goto AskUsbDisk
+)
+
+setlocal EnableDelayedExpansion
+echo(
+echo(  Disk %UsbDisk%: !DiskModel! (!DiskSize!)
+endlocal
 
 :: USB disks only: an internal disk goes through Windows Setup, which asks before it
 :: erases anything
@@ -85,9 +108,10 @@ if errorlevel 1 (
     goto AskUsbDisk
 )
 
+echo(
 :ConfirmErase
 set "Response="
-set /p "Response=%Indent%Erase everything on disk %UsbDisk%? Type ERASE to go on, or N to pick another: "
+set /p "Response=Erase everything on disk %UsbDisk%? Type ERASE to go on, or N to pick another: "
 if /i "%Response%"=="N" goto AskTarget
 if not "%Response%"=="ERASE" goto ConfirmErase
 echo(
@@ -297,9 +321,7 @@ set "WifiPassword="
 del "%Answer%" >nul 2>&1
 
 echo(
-echo ============================================
-echo ====== WINDOWS INSTALLATION COMPLETE! ======
-echo ============================================
+echo WINDOWS INSTALLATION COMPLETE!
 echo(
 echo Rebooting in 5 seconds.
 
