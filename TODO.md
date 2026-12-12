@@ -862,6 +862,8 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 
 - The preset's NTLite tweak `System\NoConnectedUser` = 3 blocks Microsoft accounts entirely. Confirm the Microsoft Store can still sign in and download apps that require an account. If it can't, lower it to 1 (blocks only adding an MSA to Windows sign-in) in the preset.
 
+- USB install (`startnet.cmd`, external NVMe on the laptop): does Windows run as a portable workspace when it boots from USB (TPM not used, internal disks offline, hibernate off)? If so, Phase 2's BitLocker TPM+PIN fails at the end and needs a USB branch.
+
 ## Full registry values
 
 Formerly `WinDots-26H2Pro.reg`. `TaskbarDa` and the Widgets `AllowNewsAndInterests` policy were already removed (UCPD-protected). Save as UTF-16 LE with BOM if writing it back out as a `.reg` for `reg import`.

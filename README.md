@@ -61,11 +61,12 @@ Fully reproducible and scripted Windows installation, because I got sick of rein
 
 Boot the WinDots USB. The command window asks for:
 
+0. **Install target**: `Y` to install to an external USB drive (Windows Setup refuses those): it lists the disks, takes a USB disk's number and `ERASE`, then partitions the disk and applies the image itself, without Setup. Check the size: the WinDots USB is a USB disk too.
 1. **Wi-Fi** (optional): the network name and password. Post-install connects to it once the drivers are in, then deletes them from the disk.
 2. **Username**: 1-20 letters, digits, `.`, `_` or `-`.
 3. **Password**, typed twice. It is also the **BitLocker startup PIN**, typed before Windows starts with a US keyboard layout, so: 4-20 plain ASCII characters. It is shown as you type.
 
-Windows Setup then asks where to install. The account is created without a password; post-install sets it at the end of Phase 1.
+Otherwise Windows Setup then asks where to install. The account is created without a password; post-install sets it at the end of Phase 1.
 
 ## Post-install
 

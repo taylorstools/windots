@@ -35,8 +35,66 @@ if not defined USBDRIVE (
 :: "cursor forward 2" instead
 set "Indent=%ESC%[2C"
 
+:: Install target. Windows Setup refuses USB disks, so for one WinDots writes the image
+:: itself after the prompts (diskpart, DISM, bcdboot) and leaves the answer file in the
+:: new Windows's Panther folder, which its first boot reads like Setup's cached copy.
+set "UsbDisk="
+set "DiskScript=%SystemDrive%\Windows\Temp\WinDots-Disk.txt"
+set "DiskInfo=%SystemDrive%\Windows\Temp\WinDots-DiskInfo.txt"
+
+:AskTarget
+set "Response="
+set /p "Response=Install to an external USB drive instead of with Windows Setup? (Y/N): "
+if /i "%Response%"=="N" goto WifiPrompt
+if /i not "%Response%"=="Y" goto AskTarget
+echo(
+echo The WinDots USB is a USB disk too: check the size before you pick one.
+> "%DiskScript%" echo list disk
+diskpart /s "%DiskScript%"
+
+:AskUsbDisk
+set "UsbDisk="
+set /p "UsbDisk=%Indent%Number of the USB disk to install to: "
+if not defined UsbDisk goto AskUsbDisk
+
+:: Digits only (same check as the username's below)
+setlocal EnableDelayedExpansion
+set "Rest=!UsbDisk!"
+for %%c in (0 1 2 3 4 5 6 7 8 9) do (
+    if defined Rest set "Rest=!Rest:%%c=!"
+)
+if defined Rest (
+    endlocal
+    echo(    Type the disk's number from the list.
+    goto AskUsbDisk
+)
+endlocal
+
+(
+    echo select disk %UsbDisk%
+    echo detail disk
+) > "%DiskScript%"
+diskpart /s "%DiskScript%" > "%DiskInfo%"
+type "%DiskInfo%"
+
+:: USB disks only: an internal disk goes through Windows Setup, which asks before it
+:: erases anything
+find /i ": USB" "%DiskInfo%" >nul 2>&1
+if errorlevel 1 (
+    echo(    Disk %UsbDisk% is not a USB disk.
+    goto AskUsbDisk
+)
+
+:ConfirmErase
+set "Response="
+set /p "Response=%Indent%Erase everything on disk %UsbDisk%? Type ERASE to go on, or N to pick another: "
+if /i "%Response%"=="N" goto AskTarget
+if not "%Response%"=="ERASE" goto ConfirmErase
+echo(
+
 :: Prompt for Wi-Fi. Post-install adds the network once drivers are in, then deletes the
 :: staged name and password.
+:WifiPrompt
 set "WifiSsid="
 set "WifiPassword="
 
@@ -134,6 +192,63 @@ set "Answer=%SystemDrive%\Windows\Temp\autounattend.xml"
     )
 ) > "%Answer%"
 
+if not defined UsbDisk goto RunSetup
+
+:: Install to the USB disk: GPT with an EFI system partition, MSR and Windows, on two
+:: free drive letters. No recovery partition: Phase 1 removes it from other installs.
+set "SysLetter="
+set "WinLetter="
+for %%a in (S W T U V R Q P O N M L K J I H G) do (
+    if not exist "%%a:\" (
+        if not defined SysLetter (set "SysLetter=%%a") else if not defined WinLetter set "WinLetter=%%a"
+    )
+)
+
+(
+    echo select disk %UsbDisk%
+    echo attributes disk clear readonly noerr
+    echo online disk noerr
+    echo clean
+    echo convert gpt
+    echo create partition efi size=300
+    echo format quick fs=fat32 label="System"
+    echo assign letter=%SysLetter%
+    echo create partition msr size=16
+    echo create partition primary
+    echo format quick fs=ntfs label="Windows"
+    echo assign letter=%WinLetter%
+) > "%DiskScript%"
+echo Erasing disk %UsbDisk% and creating its partitions...
+diskpart /s "%DiskScript%" >nul
+if errorlevel 1 (
+    echo diskpart could not set up disk %UsbDisk%.
+    pause
+    exit /b 1
+)
+
+echo Applying Windows to %WinLetter%:...
+dism /Apply-Image /ImageFile:"%USBDRIVE%:\sources\install.wim" /Index:1 /ApplyDir:%WinLetter%:\
+if errorlevel 1 (
+    echo DISM could not apply the image.
+    pause
+    exit /b 1
+)
+
+:: Boot files on the new EFI partition. bcdboot also puts the USB disk first in the
+:: firmware's boot order, so post-install's reboots come back to it.
+bcdboot %WinLetter%:\Windows /s %SysLetter%: /f UEFI
+if errorlevel 1 (
+    echo bcdboot could not make disk %UsbDisk% bootable.
+    pause
+    exit /b 1
+)
+
+md "%WinLetter%:\Windows\Panther" 2>nul
+copy /y "%Answer%" "%WinLetter%:\Windows\Panther\unattend.xml" >nul
+set "OSDRIVE=%WinLetter%"
+goto Stage
+
+:RunSetup
 :: Launch Windows Setup
 %SystemDrive%\setup-windots.exe /Unattend:"%Answer%" /NoReboot
 
@@ -155,6 +270,7 @@ if not defined OSDRIVE (
     goto Reboot
 )
 
+:Stage
 :: Disable the creation of 8.3 file names on Windows volume
 fsutil.exe 8dot3name set %OSDRIVE%: 1
 

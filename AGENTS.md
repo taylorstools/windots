@@ -42,11 +42,14 @@ This file is read by every coding agent; `CLAUDE.md` only imports it, so make ch
 ```
 WinPE boots
   -> startnet.cmd (baked into boot.wim), batch only
-     finds the USB by \WinDots\autounattend.xml; asks for Wi-Fi (optional: SSID, password),
-     username, password (password = BitLocker PIN, 4-20 chars); writes the template to
-     X:\Windows\Temp with the username and a run ID filled in; runs setup-windots.exe
-     /Unattend /NoReboot; finds the new OS drive by the run ID in
-     <drive>:\Windows\Panther\unattend.xml; 8.3 names off; stages
+     finds the USB by \WinDots\autounattend.xml; asks whether to install to a USB disk
+     (Setup refuses those; a USB disk's number, then ERASE); asks for Wi-Fi (optional: SSID,
+     password), username, password (password = BitLocker PIN, 4-20 chars); writes the
+     template to X:\Windows\Temp with the username and a run ID filled in; for a USB disk:
+     diskpart (GPT: EFI, MSR, Windows), DISM /Apply-Image, bcdboot, the answer file copied
+     to Windows\Panther\unattend.xml; otherwise runs setup-windots.exe /Unattend /NoReboot
+     and finds the new OS drive by the run ID in <drive>:\Windows\Panther\unattend.xml;
+     8.3 names off; stages
      ProgramData\WinDots\Account\Password.txt (and WiFi\SSID.txt, WiFi\Password.txt); reboots
   -> Setup: account created with NO password, auto sign-in once
   -> FirstLogonCommands: password never expires, delete cached answer files,
