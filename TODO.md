@@ -201,6 +201,7 @@ The README build steps are written for LTSC and need reworking for Pro. Known ch
 - Newly removed: WWAN (cellular) support, edition change support, MSDTC. Newly disabled features: XPS Services, VBScript, WMIC, Print Management Console. MapsBroker service disabled.
 - VBScript off: if a winget/MSI install fails with error 2738 (VBScript custom action), that's the cause.
 - Sysprep was considered and kept: NTLite flags its removal as dangerous (Setup/OOBE relies on parts of it).
+- `sstackwow64` (Servicing stack - 32 bit) kept: removing it also deleted `SysWOW64\dpx.dll`, `UpdateCompression.dll` and `poqexec.exe`, which the 32-bit Delta Package Expander still needs. The 32-bit `expand.exe` then can't start, so AutoHotkey's 32-bit setup (it unpacks itself with `expand.exe`) installed only its shortcuts and `UX\AutoHotkeyUX.exe`, with no `v2` folder, and still exited 0. Check that `C:\Windows\SysWOW64\dpx.dll` and `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` exist after Phase 2.
 
 ## Ideas from tiny11builder / AtlasOS / ReviOS
 
