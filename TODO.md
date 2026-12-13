@@ -201,7 +201,7 @@ The README build steps are written for LTSC and need reworking for Pro. Known ch
 - Newly removed: WWAN (cellular) support, edition change support, MSDTC. Newly disabled features: XPS Services, VBScript, WMIC, Print Management Console. MapsBroker service disabled.
 - VBScript off: if a winget/MSI install fails with error 2738 (VBScript custom action), that's the cause.
 - Sysprep was considered and kept: NTLite flags its removal as dangerous (Setup/OOBE relies on parts of it).
-- `sstackwow64` (Servicing stack - 32 bit) kept: removing it also deleted `SysWOW64\dpx.dll`, `UpdateCompression.dll` and `poqexec.exe`, which the 32-bit Delta Package Expander still needs. The 32-bit `expand.exe` then can't start, so AutoHotkey's 32-bit setup (it unpacks itself with `expand.exe`) installed only its shortcuts and `UX\AutoHotkeyUX.exe`, with no `v2` folder, and still exited 0. Check that `C:\Windows\SysWOW64\dpx.dll` and `C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe` exist after Phase 2.
+- `sstackwow64` (Servicing stack - 32 bit) kept: removing it also deleted `SysWOW64\dpx.dll`, `UpdateCompression.dll` and `poqexec.exe`, which the 32-bit Delta Package Expander still needs. The 32-bit `expand.exe` then can't start, so AutoHotkey's 32-bit setup (it unpacks itself with `expand.exe`) installed only its shortcuts and `UX\AutoHotkeyUX.exe`, with no `v2` folder, and still exited 0. Confirmed on the ZBook's Pro USB install (Dec 2026): both files are there.
 
 ## Ideas from tiny11builder / AtlasOS / ReviOS
 
@@ -863,9 +863,9 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 
 - The preset's NTLite tweak `System\NoConnectedUser` = 3 blocks Microsoft accounts entirely. Confirm the Microsoft Store can still sign in and download apps that require an account. If it can't, lower it to 1 (blocks only adding an MSA to Windows sign-in) in the preset.
 
-- USB install (`startnet.cmd`, external NVMe on the laptop): does Windows run as a portable workspace when it boots from USB (TPM not used, internal disks offline, hibernate off)? If so, Phase 2's BitLocker TPM+PIN fails at the end and needs a USB branch.
+- USB install (`startnet.cmd`, external NVMe on the ZBook), checked Dec 2026: Windows doesn't run as a portable workspace (`PortableOperatingSystem` False, internal NVMe online, `NewDiskPolicy` OnlineAll), the TPM is used, and Phase 2's BitLocker TPM+PIN finished (C: fully encrypted). The internal disk's BitLocker volume shows as a locked drive letter. No USB branch needed.
 
-- Microsoft Store on LTSC (Phase 2's `Install-MicrosoftStore`, `wsreset -i`): check it installs within the 15 minutes, that it updates itself and installs apps, and whether it also brought App Installer or Store Purchase. If `wsreset -i` doesn't work on IoT Enterprise LTSC, the fallback is abbodi1406's offline Store package (https://github.com/stdin82/htfx/releases), added in NTLite.
+- Microsoft Store on LTSC (Phase 2's `Install-MicrosoftStore`, `wsreset -i`): works on IoT Enterprise LTSC (ZBook, Dec 2026). The fallback, if it ever stops working, is abbodi1406's offline Store package (https://github.com/stdin82/htfx/releases), added in NTLite.
 
 ## Full registry values
 

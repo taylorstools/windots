@@ -234,7 +234,7 @@ for %%a in (S W T U V R Q P O N M L K J I H G) do (
     echo online disk noerr
     echo clean
     echo convert gpt
-    echo create partition efi size=300
+    echo create partition efi size=200
     echo format quick fs=fat32 label="System"
     echo assign letter=%SysLetter%
     echo create partition msr size=16
