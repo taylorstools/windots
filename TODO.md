@@ -836,7 +836,7 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 - **Administrator protection** (`TypeOfAdminApprovalMode` = 2, JIT admin via a hidden separate admin account; enabled in Microsoft's 24H2-26H2 baselines): breaks this setup. Elevated apps run as a different profile, so mapped NAS drives aren't visible to them, and elevated scheduled tasks can't run interactively, which kills the *Terminal (Admin)* and *Boot to NixOS* no-prompt shortcuts. Revisit if those stop mattering.
 - **Disable Settings agent / agent connectors** (26H2 `WindowsAI` policies): Microsoft's CSP docs list them as not applicable to Pro. Most of the AI stack is removed by the preset anyway.
 - **AI actions in File Explorer:** only appear in the modern context menu (the classic menu is in use), and the apps behind them (Paint, Teams, M365 Copilot) are removed; Photos is the only one left.
-- **Memory integrity (HVCI) / Credential Guard:** unavailable because the preset removes Device Guard (`deviceguard`, intentional). Noted so it isn't a surprise; Windows Hello and BitLocker don't need it.
+- **Memory integrity (HVCI) / Credential Guard:** turned off in `WinDots.reg` (`HypervisorEnforcedCodeIntegrity` `Enabled` = 0, `Lsa` `LsaCfgFlags` = 0). The preset's `deviceguard` removal only takes out the Device Guard WMI provider (`Win32_DeviceGuard` gives "Provider load failure", and Windows Security can't show the state); the secure kernel, `LsaIso` and `NgcIso` are core files. On the first LTSC ZBook install (Dec 2026) both were on: memory integrity by the clean-install default, Credential Guard by Enterprise's default (`LsaCfgFlagsDefault` = 2). VBS itself stays on for Windows Hello's isolated container (`NgcIso`); Hyper-V keeps the hypervisor running anyway.
 - **Drop Tray** (drag-to-share flyout): doesn't appear on a stock 26H2 Pro VM or the NTLite build, so nothing to turn off. Revisit only if it shows up after a Host Refresh.
 - **IPPS-only printing / Windows Protected Print mode:** home printers usually lack trusted certificates / need OEM drivers for scanning. Not worth the breakage.
 
@@ -848,7 +848,8 @@ With Defender, SmartScreen and Smart App Control gone there's no antivirus, ASR 
 - svchost split threshold: see the winutil notes (crash isolation and Xbox services).
 - Disable NetBT (ReviOS): breaks NetBIOS name resolution and some file-sharing scenarios.
 - Disable `dam` (Desktop Activity Moderator, ReviOS): part of Modern Standby battery management on laptops.
-- Intel TSX, CFG for Vanguard, VBS changes: not relevant (EAC only, keeping Hello).
+- Intel TSX, CFG for Vanguard: not relevant (EAC only). VBS itself stays on for Windows Hello; memory integrity and Credential Guard are off (see above).
+- Hyper-V off (Dec 2026): Claude desktop needs Virtual Machine Platform, and its services (`HvHost`, `HNS`, `SharedAccess`) were the only Hyper-V ones running on the LTSC ZBook at idle; `vmms` wasn't. Removing `Microsoft-Hyper-V-All` would only drop Hyper-V Manager, and turning off NTLite's Hyper-V compatibility lock could take components Virtual Machine Platform needs.
 - Gaming "FPS" registry values (`NetworkThrottlingIndex`, `MouseDataQueueSize`, fullscreen-optimization registry edits, Nagle/`TcpAckFrequency`/`TcpNoDelay`): placebo or obsolete on current Windows 11.
 - Registry cleaners and "RAM cleaner" tools: no benefit, can break things or make memory use worse.
 - Turning off CPU security mitigations (Spectre/Meltdown) for speed: trades security for small gains.

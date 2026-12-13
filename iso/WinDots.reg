@@ -66,6 +66,11 @@ Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\SQMClient\Windows]
 "CEIPEnable"=dword:00000000
 
+; Firefox's Default Browser Agent (a daily task that reports the default browser to Mozilla)
+; does nothing (Firefox enterprise policy)
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Mozilla\Firefox]
+"DisableDefaultBrowserAgent"=dword:00000001
+
 ; --- Windows Update removed: stop driver/MRT offers if any WU client remains.
 ;     Store-related WU policies are deliberately NOT set (they break Store downloads). ---
 [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate]
@@ -334,10 +339,16 @@ Windows Registry Editor Version 5.00
 [HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment]
 "POWERSHELL_TELEMETRY_OPTOUT"="1"
 
-; No anonymous share enumeration; LSA protection without the UEFI lock
+; No anonymous share enumeration; LSA protection without the UEFI lock; Credential Guard off
+; (Enterprise and LTSC turn it on by default)
 [HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Lsa]
 "RestrictAnonymous"=dword:00000001
 "RunAsPPL"=dword:00000002
+"LsaCfgFlags"=dword:00000000
+
+; Memory integrity (HVCI) off; Windows 11 turns it on by default on a clean install
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity]
+"Enabled"=dword:00000000
 
 ; Hibernation off before first boot (the preset removes Resume from Hibernate)
 [HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power]
