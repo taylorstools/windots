@@ -385,8 +385,6 @@ Windows Registry Editor Version 5.00
 "Start_AccountNotifications"=dword:00000000
 ; Start: no recommendations for tips, shortcuts, new apps
 "Start_IrisRecommendations"=dword:00000000
-; Start: no "New" label on newly installed apps (unconfirmed on the new Start; check on the VM)
-"Start_NotifyNewApps"=dword:00000000
 "LastActiveClick"=dword:00000001
 "TaskbarAnimations"=dword:00000000
 "IconsOnly"=dword:00000000
