@@ -16,7 +16,7 @@
     - Windows activation (falling back to the firmware's key),
     - the allowlisted vendor software components from the driver folder (HP hotkeys, AMD
       OpenCL and support components), and driver services nothing needs turned off
-      (MyASUS's helpers, AMD and HP telemetry, and the like),
+      (MyASUS's helpers, AMD and HP telemetry, and the like), with ASUS's update check task,
     - the recovery partition Setup adds (and any WinRE leftovers), with C:\ taking its space,
     - C:\ labelled "Windows",
     - services, scheduled tasks and power settings (telemetry tasks off, reserved storage
@@ -46,7 +46,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-11
+    Last Updated: 2026-12-13
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -456,6 +456,10 @@ elseif ($DriverFolder) {
 # Phase 2 runs this again, for the ones that only appear after the reboot
 Write-Section "Turning off driver services nothing here needs..."
 Disable-WinDotsDriverService
+
+# From ASUS's System Control Interface driver: runs ASUS Software Manager's update check at
+# every sign-in, which fails (1722) with that service off
+Disable-WinDotsScheduledTask -Task "\ASUS Update Checker 2.0"
 
 #endregion Driver software
 

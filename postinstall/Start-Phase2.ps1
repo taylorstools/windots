@@ -24,8 +24,12 @@
       TinyNvidiaUpdateChecker (an error at the end if it fails; no other way is tried),
     - Phase 1's driver services turned off again, for those that only appear after its
       reboot or with the NVIDIA driver (Disable-WinDotsDriverService),
+    - the NVIDIA Control Panel from the Store, when the driver's own request for it hasn't
+      installed it (Install-NvidiaControlPanel; a note at the end if it fails),
     - Store apps the drivers pulled in removed (HP System Information, Synaptics' HP
       touchpad app),
+    - desktop apps the drivers installed by themselves uninstalled, with their tasks (AMD
+      Install Manager, from AMD's graphics driver),
     - the component store cleaned up, superseded versions removed too (DISM
       /StartComponentCleanup /ResetBase), then Disk Cleanup with VRRM Imaging's handlers
       (cleanmgr /sagerun:1), with no time limit (end either in Task Manager if needed),
@@ -56,7 +60,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-12
+    Last Updated: 2026-12-13
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -427,6 +431,98 @@ function Remove-UnwantedStoreApp {
     else {
         Write-Step "None installed."
     }
+}
+
+function Remove-UnwantedVendorApp {
+    <#
+    .SYNOPSIS
+        Uninstalls desktop apps that drivers install by themselves, and their scheduled
+        tasks.
+
+    .DESCRIPTION
+        - AMD Install Manager: AMD's graphics driver (u0206168.inf on the ASUS ProArt PX13)
+          installs it while the driver installs, with a daily "Check For Updates" task. It
+          only downloads AMD Software; the drivers here come from the driver folder.
+    #>
+    [CmdletBinding()]
+    param(
+        # Uninstall DisplayNames of MSI products
+        [string[]]$Name = @("AMD Install Manager"),
+
+        # Left behind by an uninstaller, or there without the app
+        [string[]]$Task = @("\AMD Install Manager - Check For Updates")
+    )
+
+    $UninstallKeys = @(
+        "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+    )
+
+    $Removed = @(
+        # An MSI product's uninstall key is its product code
+        Get-ItemProperty -Path $UninstallKeys -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -in $Name -and $_.PSChildName -match '^\{[0-9A-Fa-f-]{36}\}$' } |
+            ForEach-Object {
+                # Started and waited for: msiexec is a GUI program, which & doesn't wait for.
+                # 0 removed, 3010 removed but needs a reboot, 1605 already gone
+                $Process = Start-Process -FilePath "msiexec.exe" -ArgumentList "/x", $_.PSChildName, "/qn", "/norestart" -Wait -PassThru
+
+                if ($Process.ExitCode -in 0, 3010, 1605) {
+                    $_.DisplayName
+                }
+                else {
+                    Write-Step "Could not uninstall $($_.DisplayName): msiexec exit code $($Process.ExitCode)." -TextColor Yellow
+                }
+            }
+    )
+
+    foreach ($FullName in $Task) {
+        $TaskPath = $FullName.Substring(0, $FullName.LastIndexOf("\") + 1)
+        $TaskName = $FullName.Substring($FullName.LastIndexOf("\") + 1)
+
+        Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction SilentlyContinue |
+            Unregister-ScheduledTask -Confirm:$false
+    }
+
+    if ($Removed) {
+        Write-Step "Removed: $($Removed -join ', ')."
+    }
+    else {
+        Write-Step "None installed."
+    }
+}
+
+function Install-NvidiaControlPanel {
+    <#
+    .SYNOPSIS
+        Installs the NVIDIA Control Panel from the Microsoft Store when the driver hasn't
+        brought it. Returns why it failed, or nothing.
+
+    .DESCRIPTION
+        NVIDIA's driver doesn't install it: its INF asks Windows' device setup to get the
+        Store app (NVIDIACorp.NVIDIAControlPanel), which worked on the HP ZBook and never
+        happened on the ASUS ProArt PX13 (Dec 2026). Run after Install-NvidiaDriver.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string]$StoreId = "9NF8H0H7WMLT"
+    )
+
+    if (Get-AppxPackage -AllUsers -Name "NVIDIACorp.NVIDIAControlPanel" -ErrorAction SilentlyContinue) {
+        Write-Step "The NVIDIA Control Panel is already installed."
+        return
+    }
+
+    & winget.exe install --id $StoreId --exact --source msstore --silent `
+        --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+
+    if (Get-AppxPackage -Name "NVIDIACorp.NVIDIAControlPanel" -ErrorAction SilentlyContinue) {
+        Write-Step "NVIDIA Control Panel installed." -TextColor Green
+        return
+    }
+
+    "winget couldn't install it from the Store (exit code $LASTEXITCODE)."
 }
 
 function Start-StoreAppUpdate {
@@ -1279,6 +1375,14 @@ $NvidiaFailure = Install-NvidiaDriver
 if ($NvidiaFailure) {
     Write-Step "The NVIDIA driver was not installed: $NvidiaFailure" -TextColor Red
 }
+elseif (Get-NvidiaGpu) {
+    Write-Section "NVIDIA Control Panel..."
+    $NvidiaPanelFailure = Install-NvidiaControlPanel
+
+    if ($NvidiaPanelFailure) {
+        Write-Step "The NVIDIA Control Panel was not installed: $NvidiaPanelFailure" -TextColor Yellow
+    }
+}
 
 # Again after Phase 1's: some driver services only appear after the reboot (HP's audio
 # analytics) or with the NVIDIA driver just installed (NVWMI)
@@ -1287,6 +1391,9 @@ Disable-WinDotsDriverService
 
 Write-Section "Removing Store apps that came with the drivers..."
 Remove-UnwantedStoreApp
+
+Write-Section "Removing desktop apps that came with the drivers..."
+Remove-UnwantedVendorApp
 
 # Last of the software steps, but before the Store updates start: Disk Cleanup's Delivery
 # Optimization handler would empty the cache their downloads use
@@ -1355,6 +1462,10 @@ Write-Heading "WinDots Complete" -TextColor Green -BorderColor Green
 
 if ($NvidiaFailure) {
     Write-Section "The NVIDIA driver was not installed; install it by hand. $NvidiaFailure" -TextColor Red
+}
+
+if ($NvidiaPanelFailure) {
+    Write-Section "The NVIDIA Control Panel was not installed: $NvidiaPanelFailure Get it from the Microsoft Store." -TextColor Yellow
 }
 
 if ($StoreFailure) {
