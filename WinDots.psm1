@@ -1062,6 +1062,68 @@ function Dismount-RegistryHive {
     }
 }
 
+function ConvertFrom-RegFile {
+    <#
+    .SYNOPSIS
+        Reads a .reg file into one object for each key line and each value line.
+
+    .DESCRIPTION
+        Each object has Key (as the file writes it), Name ($null for a key line, an empty
+        string for the default value @), Data (the text after "=", $null for a key line)
+        and Delete ($true for [-Key] and "Name"=-). Comments and blank lines are skipped,
+        a value continued over several lines with trailing backslashes is read as one, and
+        value names are unescaped (\\ and \").
+
+    .EXAMPLE
+        ConvertFrom-RegFile -Path ".\WinDots.reg" | Where-Object Name -eq "AllowTelemetry"
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $Key     = $null
+    $Pending = ""
+
+    foreach ($Line in Get-Content -LiteralPath $Path) {
+        if ($Pending) {
+            $Line    = $Pending + $Line.TrimStart()
+            $Pending = ""
+        }
+
+        if ($Line -match '\\\s*$' -and $Line -notmatch '^\s*[\[;]') {
+            $Pending = $Line -replace '\\\s*$', ""
+            continue
+        }
+
+        if ($Line -match '^\[(-?)(.+)\]\s*$') {
+            $Delete = $Matches[1] -eq "-"
+            $Key    = $Matches[2].Trim()
+
+            [pscustomobject]@{
+                Key    = $Key
+                Name   = $null
+                Data   = $null
+                Delete = $Delete
+            }
+        }
+        elseif ($Key -and $Line -match '^\s*(?:@|"((?:[^"\\]|\\.)*)")\s*=\s*(.*)$') {
+            $Data = $Matches[2].Trim()
+
+            # @ leaves the name group empty: the default value
+            $Name = if ($null -eq $Matches[1]) { "" } else { $Matches[1] -replace '\\(.)', '$1' }
+
+            [pscustomobject]@{
+                Key    = $Key
+                Name   = $Name
+                Data   = $Data
+                Delete = $Data -eq "-"
+            }
+        }
+    }
+}
+
 #endregion Registry
 
 #region Dialogs

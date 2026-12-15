@@ -10,7 +10,8 @@ WinDots: a personal, fully automated Windows 11 imaging workflow. It has three s
 2. **`New-WinDotsISO.ps1`** (build time, elevated, needs 7-Zip): takes the NTLite ISO
    (Pro or IoT Enterprise LTSC), exports the edition to a single-index `install.wim`, makes
    offline edits (default app associations, `iso/WinDots.reg` into the SOFTWARE, SYSTEM and
-   Default user hives, the taskbar layout, the post-install bootstrap in
+   Default user hives with a record of what it replaced in `ProgramData\WinDots\RegBaseline.xml`,
+   the taskbar layout, the post-install bootstrap in
    `ProgramData\WinDots`, drive-root cleanup), trims `boot.wim` to the Setup index, renames
    `setup.exe` to `setup-windots.exe`, swaps in `startnet.cmd`, adds the answer file
    template as `\WinDots\autounattend.xml` (LTSC product key removed for other editions,
@@ -25,7 +26,8 @@ Files:
   and post-install.
 - `iso/`: `startnet.cmd`, `autounattend.xml` (template with `__WINDOTS_USERNAME__` and
   `__WINDOTS_RUNID__` placeholders), `WinDots.reg` (every offline registry value;
-  Phase 1 imports main's copy again at runtime), `TaskbarLayout.xml`,
+  Phase 1 imports main's copy again at runtime and undoes what it has dropped since the
+  build), `TaskbarLayout.xml`,
   `AppAssociations.xml`, `oscdimg.exe`.
 - `postinstall/`: `Invoke-Bootstrap.ps1` (baked into the image), `Start-Phase1.ps1`,
   `Start-Phase2.ps1`, `Scripts/` (what scheduled tasks run), `Icons/` (binary `.ico`
@@ -62,9 +64,11 @@ WinPE boots
      folder is saved to DriverFolder.txt), the staged Wi-Fi network added (netsh, all users;
      staged files deleted), Internet check (if offline, asks for Ethernet or Wi-Fi from the
      taskbar and carries on once online), Update-WinDotsModule, then Invoke-GitHubScript postinstall/Start-Phase1.ps1 (same
-     scope): WinDots.reg again (main's current copy), Windows activation, the allowlisted
-     software components from the driver folder and driver services turned off, running-OS
-     settings, tasks, shortcuts; the account password (the NAS task signs in with it),
+     scope): WinDots.reg again (main's current copy; first, values and keys the image's copy
+     set and main's has dropped go back to the image's own, from RegBaseline.xml), Windows
+     activation, the allowlisted software components from the driver folder and driver
+     services turned off, running-OS settings, tasks, shortcuts; the account password (the
+     NAS task signs in with it),
      Register-WinDotsPhase -Phase 2, Enable-AutoLogon -LogonCount 3 with the password, reboot
   -> same task -> ProgramData\WinDots\Start-Phase2.ps1                           Phase 2
      winget apps (MinGit among them), AutoHotkey script, topgrade task, NVIDIA driver
@@ -139,8 +143,11 @@ phases and task scripts the same way. So:
   `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet`, `HKEY_CURRENT_USER` only; anything else
   stops the build). Phase 1 imports the same file into the running system, key by key, so
   every value must be safe to apply twice and must make sense for the signed-in user too.
-  Use `Mount-RegistryHive` / `Dismount-RegistryHive` for any other hive work; a lingering
-  handle blocks the image dismount.
+  To drop a setting, delete its lines: Phase 1 puts back what the image had before the
+  build's import (the builder records it in `RegBaseline.xml`; ISOs built before that
+  have none), so no `"Name"=-` lines are needed for it. Use `Mount-RegistryHive` /
+  `Dismount-RegistryHive` for any other hive work; a lingering handle blocks the image
+  dismount.
 - Scripts, the module, `.cmd`/`.bat`, `.reg` and `.xml` files under `iso/` are ASCII/UTF-8
   **without** BOM, CRLF line endings. A BOM breaks `startnet.cmd`. Markdown files may use
   LF. The module stays pure ASCII; build other characters from code points.
@@ -167,6 +174,7 @@ Use the existing helpers instead of raw cmdlets where one fits:
 | An admin check | `Confirm-Admin` |
 | A file-open / folder dialog | `Get-FilePicker` / `Get-FolderPicker` |
 | `reg load` / `reg unload` | `Mount-RegistryHive` / `Dismount-RegistryHive -NoFail` |
+| Parsing a `.reg` file | `ConvertFrom-RegFile` |
 | Running a repo script | `Invoke-GitHubScript` (caller's scope); `Save-WinDotsTaskScript` for what a scheduled task runs |
 | A fatal error in a post-install phase | `Exit-WinDots` (each phase also has a `trap` that calls it) |
 | Winlogon auto sign-in values | `Enable-AutoLogon` / `Disable-AutoLogon` (password as an LSA secret) |

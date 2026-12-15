@@ -7,7 +7,8 @@
     there, performs modifications to the image to convert it to a WinDots ISO:
 
     - install.wim: default app associations, the offline registry settings in
-      iso/WinDots.reg (SOFTWARE, SYSTEM and Default user hives), the taskbar layout, the
+      iso/WinDots.reg (SOFTWARE, SYSTEM and Default user hives) with a record of what it
+      replaced (ProgramData\WinDots\RegBaseline.xml), the taskbar layout, the
       Start pins (iso/start2.bin), and
       the first-logon bootstrap (WinDots.psm1 and postinstall/Invoke-Bootstrap.ps1 in
       ProgramData\WinDots), which runs before there is a network.
@@ -26,7 +27,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2025-11-11
-    Last Updated: 2026-12-06
+    Last Updated: 2026-12-14
 #>
 
 $ErrorActionPreference = "Stop"
@@ -90,6 +91,12 @@ function Import-OfflineRegistry {
         (HKLM\SOFTWARE, HKLM\SYSTEM\CurrentControlSet and HKCU), and runs reg import on the
         rewritten copy. Any other root stops the build, so nothing lands in the build host's
         own registry.
+
+        First it records what the image had, to BaselinePath (Export-Clixml): each value
+        the file sets or deletes (its type and data, or that it had none), each key a
+        [-Key] line deletes (exported with reg export) and each key the import creates.
+        Keys are recorded as the file writes them. Phase 1 uses the record to put back
+        whatever main's copy of WinDots.reg has dropped since the build.
     #>
     [CmdletBinding()]
     param(
@@ -100,7 +107,10 @@ function Import-OfflineRegistry {
         [string]$RegFile,
 
         [Parameter(Mandatory)]
-        [string]$WorkDirectory
+        [string]$WorkDirectory,
+
+        [Parameter(Mandatory)]
+        [string]$BaselinePath
     )
 
     $Suffix       = [Guid]::NewGuid()
@@ -123,17 +133,133 @@ function Import-OfflineRegistry {
         $Current    = (Get-ItemProperty -Path "HKLM:\$SystemHive\Select" -Name "Current").Current
         $ControlSet = "ControlSet{0:D3}" -f $Current
 
+        # A key as the .reg file writes it, as the mounted hives have it
+        $ToOfflineKey = {
+            param([string]$Key)
+
+            switch -Regex ($Key) {
+                '^HKEY_LOCAL_MACHINE\\SOFTWARE(\\.+)?$'                  { "HKEY_LOCAL_MACHINE\$SoftwareHive$($Matches[1])"; break }
+                '^HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet(\\.+)?$' { "HKEY_LOCAL_MACHINE\$SystemHive\$ControlSet$($Matches[1])"; break }
+                '^HKEY_CURRENT_USER(\\.+)?$'                             { "HKEY_LOCAL_MACHINE\$UserHive$($Matches[1])"; break }
+                default { throw "WinDots.reg key [$Key] is not under HKLM\SOFTWARE, HKLM\SYSTEM\CurrentControlSet or HKCU." }
+            }
+        }
+
+        # Read-only; $null when the image doesn't have the key
+        $OpenOfflineKey = {
+            param([string]$Key)
+
+            [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(((& $ToOfflineKey $Key) -replace '^HKEY_LOCAL_MACHINE\\', ""))
+        }
+
+        #region Record what the image has
+
+        $Entries = @(ConvertFrom-RegFile -Path $RegFile)
+        $Seen    = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+
+        $Values = foreach ($Entry in $Entries) {
+            # Value names can hold a backslash; a line break can't be in either
+            if ($null -eq $Entry.Name -or -not $Seen.Add("$($Entry.Key)`n$($Entry.Name)")) {
+                continue
+            }
+
+            $Existed = $false
+            $Kind    = $null
+            $Data    = $null
+            $Handle  = & $OpenOfflineKey $Entry.Key
+
+            if ($Handle) {
+                try {
+                    if ($Handle.GetValueNames() -contains $Entry.Name) {
+                        $Existed = $true
+                        $Kind    = $Handle.GetValueKind($Entry.Name).ToString()
+                        $Data    = $Handle.GetValue($Entry.Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                    }
+                }
+                finally {
+                    $Handle.Dispose()
+                }
+            }
+
+            [pscustomobject]@{
+                Key     = $Entry.Key
+                Name    = $Entry.Name
+                Existed = $Existed
+                Kind    = $Kind
+                Data    = $Data
+            }
+        }
+
+        # Each key the import creates, parents included
+        $CreatedKeys = $Entries |
+            Where-Object { $null -eq $_.Name -and -not $_.Delete } |
+            ForEach-Object {
+                $Key = $_.Key
+
+                while ($Key.Contains("\")) {
+                    $Handle = & $OpenOfflineKey $Key
+
+                    if ($Handle) {
+                        $Handle.Dispose()
+                        break
+                    }
+
+                    $Key
+                    $Key = $Key.Substring(0, $Key.LastIndexOf("\"))
+                }
+            } |
+            Sort-Object -Unique
+
+        $DeletedKeys = $Entries |
+            Where-Object { $null -eq $_.Name -and $_.Delete } |
+            ForEach-Object {
+                $Key        = $_.Key
+                $OfflineKey = & $ToOfflineKey $Key
+                $Export     = $null
+                $Handle     = & $OpenOfflineKey $Key
+
+                if ($Handle) {
+                    $Handle.Dispose()
+                    $ExportFile = Join-Path $WorkDirectory "WinDots-baseline-export.reg"
+
+                    $Output = & {
+                        $ErrorActionPreference = "Continue"
+                        & reg.exe export $OfflineKey $ExportFile /y 2>&1
+                    }
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "reg export of [$Key] failed (exit code $LASTEXITCODE). $($Output -join ' ')"
+                    }
+
+                    # Back to the key as the .reg file writes it
+                    $Export = [string[]](Get-Content -LiteralPath $ExportFile | ForEach-Object {
+                        if ($_.StartsWith("[$OfflineKey", [StringComparison]::OrdinalIgnoreCase)) {
+                            "[$Key" + $_.Substring($OfflineKey.Length + 1)
+                        }
+                        else {
+                            $_
+                        }
+                    })
+                }
+
+                [pscustomobject]@{
+                    Key    = $Key
+                    Export = $Export
+                }
+            }
+
+        $Baseline = [pscustomobject]@{
+            Values      = @($Values)
+            CreatedKeys = @($CreatedKeys)
+            DeletedKeys = @($DeletedKeys)
+        }
+
+        #endregion Record what the image has
+
         $Rewritten = Get-Content -LiteralPath $RegFile | ForEach-Object {
             if ($_ -match '^\[(-?)(.+)\]\s*$') {
                 $Delete = $Matches[1]
-                $Key    = $Matches[2]
-
-                $NewKey = switch -Regex ($Key) {
-                    '^HKEY_LOCAL_MACHINE\\SOFTWARE\\(.+)$'                  { "HKEY_LOCAL_MACHINE\$SoftwareHive\$($Matches[1])"; break }
-                    '^HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\(.+)$' { "HKEY_LOCAL_MACHINE\$SystemHive\$ControlSet\$($Matches[1])"; break }
-                    '^HKEY_CURRENT_USER\\(.+)$'                             { "HKEY_LOCAL_MACHINE\$UserHive\$($Matches[1])"; break }
-                    default { throw "WinDots.reg key [$Key] is not under HKLM\SOFTWARE, HKLM\SYSTEM\CurrentControlSet or HKCU." }
-                }
+                $NewKey = & $ToOfflineKey $Matches[2]
 
                 "[$Delete$NewKey]"
             }
@@ -155,6 +281,9 @@ function Import-OfflineRegistry {
         if ($LASTEXITCODE -ne 0) {
             throw "reg import of WinDots.reg failed (exit code $LASTEXITCODE). $($Output -join ' ')"
         }
+
+        # Depth 5 keeps multi-string data and the exported lines as arrays
+        $Baseline | Export-Clixml -LiteralPath $BaselinePath -Depth 5
     }
     finally {
         # -NoFail so a stuck hive does not replace the in-flight exception; the image
@@ -419,7 +548,11 @@ try {
         throw "Failed to download WinDots.reg."
     }
 
-    Import-OfflineRegistry -ImageRoot $Workspace -RegFile $WinDotsReg -WorkDirectory $ScratchDir
+    # The record of what the import replaced goes with the bootstrap; Phase 1 reads it
+    $WinDotsFolder = New-Folder -Path "$Workspace\ProgramData\WinDots"
+
+    Import-OfflineRegistry -ImageRoot $Workspace -RegFile $WinDotsReg -WorkDirectory $ScratchDir `
+        -BaselinePath (Join-Path $WinDotsFolder "RegBaseline.xml")
 
     Write-Section "Applying the taskbar layout to the default user profile..."
 
@@ -448,7 +581,6 @@ try {
     # is a network, then updates the module and fetches everything else from GitHub
     Write-Section "Adding the WinDots post-install bootstrap..."
 
-    $WinDotsFolder = New-Folder -Path "$Workspace\ProgramData\WinDots"
     $Bootstrap = Save-GitHubFile -Files @("WinDots.psm1", "postinstall/Invoke-Bootstrap.ps1") `
         -DownloadDirectory $WinDotsFolder
 

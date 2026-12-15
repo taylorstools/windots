@@ -10,8 +10,10 @@
 
     Settings that can be made offline are in iso/WinDots.reg, which New-WinDotsISO.ps1
     imports into the image. This script imports main's current copy again into the
-    running system, so a change pushed after the ISO was built still applies, then does
-    what needs the running OS or the signed-in user's real profile:
+    running system, so a change pushed after the ISO was built still applies. Anything
+    the image's copy set that main's copy has dropped since goes back to what the image
+    had before (RegBaseline.xml, recorded by the builder). Then it does what needs the
+    running OS or the signed-in user's real profile:
 
     - Windows activation (falling back to the firmware's key),
     - the allowlisted vendor software components from the driver folder (HP hotkeys, AMD
@@ -46,7 +48,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-13
+    Last Updated: 2026-12-14
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -77,6 +79,231 @@ function Disable-WinDotsScheduledTask {
     }
 }
 
+function Open-RegistryKey {
+    <#
+    .SYNOPSIS
+        Opens a key written as a .reg file writes it, for writing; $null when it doesn't
+        exist, unless -Create.
+    #>
+    [CmdletBinding()]
+    [OutputType([Microsoft.Win32.RegistryKey])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Key,
+
+        [switch]$Create
+    )
+
+    if ($Key -notmatch '^(HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER)\\(.+)$') {
+        throw "Not under HKEY_LOCAL_MACHINE or HKEY_CURRENT_USER: $Key"
+    }
+
+    $SubKey = $Matches[2]
+    $Root   = if ($Matches[1] -eq "HKEY_LOCAL_MACHINE") {
+        [Microsoft.Win32.Registry]::LocalMachine
+    }
+    else {
+        [Microsoft.Win32.Registry]::CurrentUser
+    }
+
+    if ($Create) {
+        $Root.CreateSubKey($SubKey)
+    }
+    else {
+        $Root.OpenSubKey($SubKey, $true)
+    }
+}
+
+function Restore-WinDotsRegBaseline {
+    <#
+    .SYNOPSIS
+        Undoes what the image's copy of WinDots.reg set and main's copy no longer has.
+
+    .DESCRIPTION
+        New-WinDotsISO.ps1 records in RegBaseline.xml what the image had before its copy
+        of WinDots.reg went in: each value's data (or that it had none), each key a [-Key]
+        line deleted, and each key the import created. For whatever main's copy has
+        dropped since the build, this puts back what the image had: the original data, no
+        value where there was none, the deleted key. Keys the build created that are then
+        empty are deleted. HKCU entries apply to the signed-in user, whose profile came
+        from the Default user's; the Default user's hive keeps its values. An ISO built
+        before the record existed has none, and nothing is undone. Safe to run again.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$RegFile,
+
+        [Parameter(Mandatory)]
+        [string]$WorkDirectory
+    )
+
+    $BaselineFile = Join-Path (Get-WinDotsRoot) "RegBaseline.xml"
+
+    if (-not (Test-Path -LiteralPath $BaselineFile -PathType Leaf)) {
+        Write-Step "This ISO has no RegBaseline.xml; values main's WinDots.reg has dropped since the build stay." -TextColor Yellow
+        return
+    }
+
+    $Baseline = Import-Clixml -LiteralPath $BaselineFile
+    $Comparer = [StringComparer]::OrdinalIgnoreCase
+
+    # What main's copy still has; a key also keeps its parents
+    $MainValues  = [System.Collections.Generic.HashSet[string]]::new($Comparer)
+    $MainKeys    = [System.Collections.Generic.HashSet[string]]::new($Comparer)
+    $MainDeleted = [System.Collections.Generic.HashSet[string]]::new($Comparer)
+
+    foreach ($Entry in ConvertFrom-RegFile -Path $RegFile) {
+        if ($null -ne $Entry.Name) {
+            # Value names can hold a backslash; a line break can't be in either
+            [void]$MainValues.Add("$($Entry.Key)`n$($Entry.Name)")
+        }
+        elseif ($Entry.Delete) {
+            [void]$MainDeleted.Add($Entry.Key)
+        }
+        else {
+            $Key = $Entry.Key
+
+            while ($Key.Contains("\")) {
+                [void]$MainKeys.Add($Key)
+                $Key = $Key.Substring(0, $Key.LastIndexOf("\"))
+            }
+        }
+    }
+
+    foreach ($Value in @($Baseline.Values)) {
+        if ($MainValues.Contains("$($Value.Key)`n$($Value.Name)")) {
+            continue
+        }
+
+        $Label = if ($Value.Name) { "$($Value.Key)\$($Value.Name)" } else { "$($Value.Key)\(Default)" }
+
+        try {
+            if ($Value.Existed) {
+                # Assigned inside the switch so an array isn't unrolled
+                switch ($Value.Kind) {
+                    "DWord"       { $Data = [int]$Value.Data }
+                    "QWord"       { $Data = [long]$Value.Data }
+                    "MultiString" { $Data = [string[]]@($Value.Data) }
+                    "Binary"      { $Data = [byte[]]@($Value.Data) }
+                    "None"        { $Data = [byte[]]@($Value.Data) }
+                    default       { $Data = [string]$Value.Data }
+                }
+
+                $Kind   = [Microsoft.Win32.RegistryValueKind]$Value.Kind
+                $Handle = Open-RegistryKey -Key $Value.Key -Create
+
+                try {
+                    $Current = $Handle.GetValue($Value.Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+
+                    # Joined, so arrays compare by content; a rerun finds it already done
+                    $Same = $null -ne $Current -and
+                        $Handle.GetValueKind($Value.Name) -eq $Kind -and
+                        (@($Current) -join "`n") -ceq (@($Data) -join "`n")
+
+                    if (-not $Same) {
+                        $Handle.SetValue($Value.Name, $Data, $Kind)
+                        Write-Step "Restored $Label"
+                    }
+                }
+                finally {
+                    $Handle.Dispose()
+                }
+            }
+            else {
+                $Handle = Open-RegistryKey -Key $Value.Key
+
+                if ($Handle) {
+                    try {
+                        if ($Handle.GetValueNames() -contains $Value.Name) {
+                            $Handle.DeleteValue($Value.Name)
+                            Write-Step "Removed $Label"
+                        }
+                    }
+                    finally {
+                        $Handle.Dispose()
+                    }
+                }
+            }
+        }
+        catch {
+            Write-Step "Could not undo ${Label}: $($_.Exception.Message)" -TextColor Yellow
+        }
+    }
+
+    $Index = 0
+
+    foreach ($Deleted in @($Baseline.DeletedKeys)) {
+        # Export is empty when the image didn't have the key either
+        if ($MainDeleted.Contains($Deleted.Key) -or -not $Deleted.Export) {
+            continue
+        }
+
+        # Already back (a rerun, or Windows made it again)
+        if (Test-Path -LiteralPath "Registry::$($Deleted.Key)") {
+            continue
+        }
+
+        $Index++
+        $ExportFile = Join-Path $WorkDirectory "Baseline-$Index.reg"
+
+        # reg import reads UTF-16 LE with a BOM, which is what -Encoding Unicode writes
+        @($Deleted.Export) | Set-Content -LiteralPath $ExportFile -Encoding Unicode
+
+        & {
+            $ErrorActionPreference = "Continue"
+            & reg.exe import $ExportFile 2>&1 | Out-Null
+        }
+
+        if ($LASTEXITCODE -eq 0) {
+            Write-Step "Restored $($Deleted.Key)"
+        }
+        else {
+            Write-Step "Could not restore $($Deleted.Key) (reg import exit code $LASTEXITCODE)." -TextColor Yellow
+        }
+    }
+
+    # Deepest first, so a parent the build created is empty once its children are gone
+    $CreatedKeys = @($Baseline.CreatedKeys) |
+        Where-Object { -not $MainKeys.Contains($_) } |
+        Sort-Object -Property { $_.Split("\").Count } -Descending
+
+    foreach ($Key in $CreatedKeys) {
+        try {
+            $Handle = Open-RegistryKey -Key $Key
+
+            if (-not $Handle) {
+                continue
+            }
+
+            try {
+                $Empty = $Handle.SubKeyCount -eq 0 -and $Handle.ValueCount -eq 0
+            }
+            finally {
+                $Handle.Dispose()
+            }
+
+            if (-not $Empty) {
+                continue
+            }
+
+            $Parent = Open-RegistryKey -Key $Key.Substring(0, $Key.LastIndexOf("\"))
+
+            try {
+                $Parent.DeleteSubKey($Key.Substring($Key.LastIndexOf("\") + 1), $false)
+            }
+            finally {
+                $Parent.Dispose()
+            }
+
+            Write-Step "Removed $Key"
+        }
+        catch {
+            Write-Step "Could not remove ${Key}: $($_.Exception.Message)" -TextColor Yellow
+        }
+    }
+}
+
 function Import-WinDotsRegFile {
     <#
     .SYNOPSIS
@@ -84,9 +311,10 @@ function Import-WinDotsRegFile {
 
     .DESCRIPTION
         The file New-WinDotsISO.ps1 imports offline, fetched again now. Its roots work as
-        they are on a running system, with HKCU as the signed-in user. Each key is
-        imported on its own, so one Windows refuses (a protected key) doesn't stop the
-        rest. Returns the keys that failed.
+        they are on a running system, with HKCU as the signed-in user. First, what the
+        image's copy set and main's no longer has goes back to what the image had
+        (Restore-WinDotsRegBaseline). Each key is imported on its own, so one Windows
+        refuses (a protected key) doesn't stop the rest. Returns the keys that failed.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -101,6 +329,8 @@ function Import-WinDotsRegFile {
             Write-Step "Could not download WinDots.reg; keeping the values the image has." -TextColor Yellow
             return
         }
+
+        Restore-WinDotsRegBaseline -RegFile $RegFile -WorkDirectory $WorkDirectory
 
         # One list of lines per [key]; comments and blank lines are left out
         $Sections = [System.Collections.Generic.List[object]]::new()
