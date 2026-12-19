@@ -66,9 +66,10 @@ WinPE boots
      taskbar and carries on once online), Update-WinDotsModule, then Invoke-GitHubScript postinstall/Start-Phase1.ps1 (same
      scope): WinDots.reg again (main's current copy; first, values and keys the image's copy
      set and main's has dropped go back to the image's own, from RegBaseline.xml), Windows
-     activation, the allowlisted software components from the driver folder and driver
-     services turned off, running-OS settings, tasks, shortcuts; the account password (the
-     NAS task signs in with it),
+     activation, the allowlisted software components from the driver folder (and its NVIDIA
+     drivers when the NVIDIA GPU has no driver at all, which TinyNvidiaUpdateChecker can't
+     see) and driver services turned off, running-OS settings, tasks, shortcuts; the
+     account password (the NAS task signs in with it),
      Register-WinDotsPhase -Phase 2, Enable-AutoLogon -LogonCount 3 with the password, reboot
   -> same task -> ProgramData\WinDots\Start-Phase2.ps1                           Phase 2
      winget apps (MinGit among them), AutoHotkey script, topgrade task, NVIDIA driver

@@ -12,7 +12,8 @@
     only asks for a folder when it finds none.
 
     - Invoke-Bootstrap.ps1 installs the drivers and extensions (not NVIDIA's on a PC with an
-      NVIDIA GPU: Phase 2 installs that driver).
+      NVIDIA GPU: Phase 2 installs that driver; Phase 1 installs NVIDIA's from the folder
+      only when the GPU has no driver at all, for Phase 2 to update).
     - Start-Phase1.ps1 installs only the software components on its allowlist.
     - tools/Install-DriverSoftware.ps1 installs any other package from the folder by hand.
 
@@ -29,7 +30,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-11
+    Last Updated: 2026-12-18
 
     Requires an elevated Windows PowerShell 5.1: Get-WindowsDriver -Online refuses to run
     otherwise.

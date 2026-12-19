@@ -21,7 +21,8 @@
     - Quick access pins: Music above Pictures, then C:\, the NAS drive (T:\) and T:\jellyfin
       (Add-QuickAccessPin; the NAS ones only when T: is mapped),
     - when an NVIDIA GPU is present, a trimmed NVIDIA driver, unattended with
-      TinyNvidiaUpdateChecker (an error at the end if it fails; no other way is tried),
+      TinyNvidiaUpdateChecker (an error at the end if it fails, saying why when it's a GPU
+      with no driver or a low battery; no other way is tried),
     - Phase 1's driver services turned off again, for those that only appear after its
       reboot or with the NVIDIA driver (Disable-WinDotsDriverService),
     - the NVIDIA Control Panel from the Store, when the driver's own request for it hasn't
@@ -60,7 +61,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-13
+    Last Updated: 2026-12-18
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
@@ -920,6 +921,12 @@ function Install-NvidiaDriver {
 
         Its exit code isn't trusted either way (NVIDIA's installer can report a restart as a
         failure), so success is an NVIDIA driver on the GPU afterwards.
+
+        With --quiet it prints nothing, its errors included, and every failure is exit code
+        1. So the causes known from its source are checked here first: it finds the GPU only
+        among display adapters, which a GPU no driver matched at all isn't (Phase 1 installs
+        the driver folder's NVIDIA drivers for one), and on battery it won't install at 15%
+        or less.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -944,6 +951,17 @@ function Install-NvidiaDriver {
     }
 
     Write-Step "NVIDIA GPU found: $($NvidiaGpu.Name)"
+
+    if (-not (Get-CimInstance -ClassName Win32_VideoController | Where-Object PNPDeviceID -eq $NvidiaGpu.PNPDeviceID)) {
+        return "The GPU has no driver at all, so TinyNvidiaUpdateChecker can't find it, and Phase 1 found no NVIDIA driver for it in the driver folder."
+    }
+
+    # BatteryStatus 1: discharging
+    $Battery = Get-CimInstance -ClassName Win32_Battery | Where-Object BatteryStatus -eq 1 | Select-Object -First 1
+
+    if ($Battery -and $Battery.EstimatedChargeRemaining -le 15) {
+        return "The PC is on battery at $($Battery.EstimatedChargeRemaining)%, and TinyNvidiaUpdateChecker won't install a driver at 15% or less."
+    }
 
     # The places TinyNvidiaUpdateChecker looks for 7-Zip
     $SevenZip = @(
@@ -1018,13 +1036,14 @@ function Install-NvidiaDriver {
     [System.IO.File]::WriteAllText($Config, $ConfigXml, (New-Object System.Text.UTF8Encoding($false)))
 
     # With its driver, the GPU's video controller is named NVIDIA ...; without, "Microsoft
-    # Basic Display Adapter"
-    $TestDriver = {
-        [bool](Get-CimInstance -ClassName Win32_VideoController |
-            Where-Object { $_.PNPDeviceID -like "PCI\VEN_10DE*" -and $_.Name -like "NVIDIA*" })
+    # Basic Display Adapter". Nothing when there's no NVIDIA driver.
+    $GetDriverVersion = {
+        Get-CimInstance -ClassName Win32_VideoController |
+            Where-Object { $_.PNPDeviceID -like "PCI\VEN_10DE*" -and $_.Name -like "NVIDIA*" } |
+            Select-Object -First 1 -ExpandProperty DriverVersion
     }
 
-    $HadDriver = & $TestDriver
+    $VersionBefore = & $GetDriverVersion
 
     Write-Step "Downloading and installing the driver with TinyNvidiaUpdateChecker (no window; a few minutes)..."
 
@@ -1036,9 +1055,9 @@ function Install-NvidiaDriver {
 
     # v1.29.0 can stay running after NVIDIA's installer has finished, with nothing left to do
     # (HP ZBook, Dec 2026: driver on the GPU, no child process, still running after 20
-    # minutes). So once the driver is on the GPU and it has started nothing for IdleSeconds,
-    # it is stopped. Only when there was no driver before: downloading an update to an
-    # installed driver looks the same.
+    # minutes). So once a new driver version is on the GPU and it has started nothing for
+    # IdleSeconds, it is stopped. A new version, not just a driver: the GPU can already have
+    # the driver folder's (Phase 1), and downloading an update to it looks the same.
     $Deadline  = (Get-Date).AddMinutes($TimeoutMinutes)
     $IdleSince = $null
 
@@ -1050,11 +1069,10 @@ function Install-NvidiaDriver {
             break
         }
 
-        if ($HadDriver) { continue }
-
         $Installing = Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId = $($Process.Id) AND Name <> 'conhost.exe'"
+        $Version    = & $GetDriverVersion
 
-        if ($Installing -or -not (& $TestDriver)) {
+        if ($Installing -or -not $Version -or $Version -eq $VersionBefore) {
             $IdleSince = $null
         }
         elseif (-not $IdleSince) {
@@ -1088,12 +1106,20 @@ function Install-NvidiaDriver {
         Where-Object { $_.PNPDeviceID -like "PCI\VEN_10DE*" -and $_.Name -like "NVIDIA*" } |
         Select-Object -First 1
 
-    if ($Driver) {
-        Write-Step "NVIDIA driver $($Driver.DriverVersion) installed." -TextColor Green
-        return
+    if (-not $Driver) {
+        return "TinyNvidiaUpdateChecker didn't install a driver (exit code $ExitCode)."
     }
 
-    "TinyNvidiaUpdateChecker didn't install a driver (exit code $ExitCode)."
+    # The same version as before: usually the one Phase 1 installed from the driver folder
+    if ($Driver.DriverVersion -ne $VersionBefore) {
+        Write-Step "NVIDIA driver $($Driver.DriverVersion) installed." -TextColor Green
+    }
+    elseif ($ExitCode -eq 0) {
+        Write-Step "NVIDIA driver $($Driver.DriverVersion) is already the newest." -TextColor Green
+    }
+    else {
+        Write-Step "TinyNvidiaUpdateChecker didn't update NVIDIA driver $($Driver.DriverVersion) (exit code $ExitCode); it stays." -TextColor Yellow
+    }
 }
 
 function Enable-SystemDriveBitLocker {

@@ -17,7 +17,10 @@
 
     - Windows activation (falling back to the firmware's key),
     - the allowlisted vendor software components from the driver folder (HP hotkeys, AMD
-      OpenCL and support components), and driver services nothing needs turned off
+      OpenCL and support components, Intel's processor power-management package), the
+      folder's NVIDIA drivers when the NVIDIA GPU has no driver at all (so Phase 2's
+      TinyNvidiaUpdateChecker can find it and update them), and driver services nothing
+      needs turned off
       (MyASUS's helpers, AMD and HP telemetry, and the like), with ASUS's update check task,
     - the recovery partition Setup adds (and any WinRE leftovers), with C:\ taking its space,
     - C:\ labelled "Windows",
@@ -48,7 +51,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-14
+    Last Updated: 2026-12-18
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -647,9 +650,11 @@ Invoke-WindowsActivation | Out-Null
 
 # Invoke-Bootstrap.ps1 installs drivers and extensions only. Of the vendors' software
 # components it leaves in the driver folder, only these are installed: HP's hotkey service
-# (Fn keys, airplane mode switching) and AMD's OpenCL and support components (parts of the
-# graphics driver). tools/Install-DriverSoftware.ps1 adds any other by hand.
-$DriverSoftware = @("hpqkbsoftwarecompnent.inf", "amdocl*.inf", "amdwin*.inf")
+# (Fn keys, airplane mode switching), AMD's OpenCL and support components (parts of the
+# graphics driver) and Intel's PPM Provisioning Package (ipfppm_sw.inf: no service, only
+# the processor power-management and scheduling tuning for its CPU family, as a .ppkg in
+# Windows\Provisioning\Packages). tools/Install-DriverSoftware.ps1 adds any other by hand.
+$DriverSoftware = @("hpqkbsoftwarecompnent.inf", "amdocl*.inf", "amdwin*.inf", "ipfppm_sw.inf")
 
 $DriverFolderFile = Join-Path (Get-WinDotsRoot) "DriverFolder.txt"
 $DriverFolder = if (Test-Path -LiteralPath $DriverFolderFile) {
@@ -676,6 +681,37 @@ if ($DriverFolder -and (Test-Path -LiteralPath $DriverFolder)) {
             { $_ -in 0, 3010 } { Write-Step "$($Inf.Name): installed." -TextColor Green }
             259                { Write-Step "$($Inf.Name): no matching device." }
             default            { Write-Step "$($Inf.Name): pnputil exit code $LASTEXITCODE." -TextColor Yellow }
+        }
+    }
+
+    # Invoke-Bootstrap.ps1 skips the folder's NVIDIA drivers on a PC with an NVIDIA GPU, for
+    # Phase 2's TinyNvidiaUpdateChecker. That finds the GPU only among display adapters, and
+    # a GPU no driver matched at all (not even Microsoft Basic Display Adapter: a 3D
+    # controller in a hybrid laptop, like the HP ZBook 8 G1i's) isn't one. So such a GPU
+    # gets the folder's NVIDIA drivers now, and TinyNvidiaUpdateChecker updates them.
+    $NvidiaGpu = Get-NvidiaGpu
+
+    if ($NvidiaGpu -and -not (Get-CimInstance -ClassName Win32_VideoController | Where-Object PNPDeviceID -eq $NvidiaGpu.PNPDeviceID)) {
+        Write-Section "Installing NVIDIA's drivers from the driver folder (the GPU has no driver at all)..."
+
+        $NvidiaInfs = @(
+            Get-ChildItem -LiteralPath $DriverFolder -Filter "*.inf" -File -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { (Get-InfClass -Path $_.FullName) -ne "SoftwareComponent" -and (Test-NvidiaDriverInf -Path $_.FullName) }
+        )
+
+        if (-not $NvidiaInfs) {
+            Write-Step "The folder has no NVIDIA drivers; Phase 2 can't install the driver either." -TextColor Yellow
+        }
+
+        foreach ($Inf in $NvidiaInfs) {
+            & pnputil.exe /add-driver $Inf.FullName /install | Out-Null
+
+            # pnputil: 0 installed, 3010 installed but needs a reboot, 259 no matching device
+            switch ($LASTEXITCODE) {
+                { $_ -in 0, 3010 } { Write-Step "$($Inf.Name): installed." -TextColor Green }
+                259                { Write-Step "$($Inf.Name): no matching device." }
+                default            { Write-Step "$($Inf.Name): pnputil exit code $LASTEXITCODE." -TextColor Yellow }
+            }
         }
     }
 }
