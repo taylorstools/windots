@@ -44,8 +44,9 @@
     Then, at the very end, with the account password Phase 1 set (asked for here, and set
     again, only when its stored copy is gone):
     - BitLocker on the system drive: XTS-AES 256, full drive, TPM+PIN with the password as
-      the PIN, plus a recovery password, which is shown on screen once and stays there.
-      Encryption starts at once (no hardware test reboot),
+      the PIN, plus a recovery password, which is shown on screen once and stays there,
+      and a Save As dialog, starting in the NAS share, to save it as a text file wherever
+      you pick. Encryption starts at once (no hardware test reboot),
     - permanent auto sign-in with the password (BitLocker's PIN is the real gate),
     - the post-install task, the stored password and the phase scripts are removed,
     - once the drive is fully encrypted (or straight away without BitLocker), it suspends
@@ -64,8 +65,9 @@
     Last Updated: 2026-12-18
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
-    straight to the console, so it is not in the log. Requires Windows PowerShell 5.1, run
-    elevated, as the account post-install set up (winget is per-user, not for SYSTEM).
+    straight to the console (and to its own file, if saved), so it is not in the log.
+    Requires Windows PowerShell 5.1, run elevated, as the account post-install set up
+    (winget is per-user, not for SYSTEM).
 #>
 
 $ErrorActionPreference = "Stop"
@@ -1208,15 +1210,93 @@ function Enable-SystemDriveBitLocker {
     $Volume.KeyProtector | Where-Object KeyProtectorType -eq "RecoveryPassword"
 }
 
+function Save-RecoveryPasswordFile {
+    <#
+    .SYNOPSIS
+        Asks where to save the BitLocker recovery key, in a Save As dialog, and saves it
+        there as a text file.
+
+    .DESCRIPTION
+        The dialog opens in InitialFolder (the NAS share) when it can be reached, otherwise
+        in Documents, with a file name like the one Windows itself saves (BitLocker Recovery
+        Key <key ID>.txt) and the PC's model first, since every WinDots PC has the same
+        name. The file holds the computer name, model, serial and each key with its ID.
+        Windows signs in to the NAS with this account's password, as the NAS task does. If
+        the file can't be written, the dialog opens again. Returns the path it saved to, or
+        nothing when the dialog was cancelled. Needs an STA thread, which powershell.exe 5.1
+        uses by default.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [object[]]$Protector,
+
+        [string]$InitialFolder = "\\tower.lan\TaylorNAS"
+    )
+
+    Add-Type -AssemblyName System.Windows.Forms
+
+    $Model  = (Get-CimInstance -ClassName Win32_ComputerSystem).Model
+    $Serial = (Get-CimInstance -ClassName Win32_BIOS).SerialNumber
+
+    $Keys = $Protector | ForEach-Object {
+        "Key ID:       $($_.KeyProtectorId)`r`nRecovery key: $($_.RecoveryPassword)"
+    }
+
+    $Text = @"
+BitLocker recovery key
+
+Computer:     $env:COMPUTERNAME
+Model:        $Model
+Serial:       $Serial
+Drive:        $env:SystemDrive
+Saved:        $(Get-Date -Format "yyyy-MM-dd HH:mm")
+
+$($Keys -join "`r`n`r`n")
+
+The BitLocker recovery screen shows the start of the key ID: use the key whose ID matches.
+"@
+
+    $StartFolder = if (Test-Path -LiteralPath $InitialFolder) { $InitialFolder } else { [Environment]::GetFolderPath("MyDocuments") }
+
+    $Owner  = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
+    $Dialog = New-Object System.Windows.Forms.SaveFileDialog -Property @{
+        Title            = "Save the BitLocker recovery key"
+        InitialDirectory = $StartFolder
+        FileName         = "$Model BitLocker Recovery Key $($Protector[0].KeyProtectorId.Trim('{}')).txt" -replace '[\\/:*?"<>|]', ""
+        Filter           = "Text files (*.txt)|*.txt"
+        DefaultExt       = "txt"
+    }
+
+    try {
+        while ($Dialog.ShowDialog($Owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+            try {
+                [System.IO.File]::WriteAllText($Dialog.FileName, ($Text -replace "\r?\n", "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+                return $Dialog.FileName
+            }
+            catch {
+                Write-Step "Could not save $($Dialog.FileName): $($_.Exception.Message)" -TextColor Yellow
+            }
+        }
+    }
+    finally {
+        $Dialog.Dispose()
+        $Owner.Dispose()
+    }
+}
+
 function Show-RecoveryPassword {
     <#
     .SYNOPSIS
-        Shows the BitLocker recovery password on screen only.
+        Shows the BitLocker recovery password, then a Save As dialog for it.
 
     .DESCRIPTION
         Writes straight to the console, which the transcript does not capture, so the key
-        never lands in the log. Waits for Enter so it can be saved somewhere safe, and
-        leaves it on screen while the drive encrypts.
+        never lands in the log. Then opens a Save As dialog (Save-RecoveryPasswordFile),
+        starting in the NAS share, to save it as a text file wherever you pick. When it's
+        cancelled, it waits for Enter so the key can be written down. The key stays on
+        screen while the drive encrypts.
     #>
     [CmdletBinding()]
     param(
@@ -1235,6 +1315,15 @@ function Show-RecoveryPassword {
     }
 
     [Console]::WriteLine("")
+    Write-Step "Pick where to save it as a text file, or cancel to write it down instead."
+
+    $Saved = Save-RecoveryPasswordFile -Protector $Protector
+
+    if ($Saved) {
+        Write-Step "Saved: $Saved" -TextColor Green
+        return
+    }
+
     Read-Host -Prompt "Press Enter once the recovery key is saved" | Out-Null
 }
 

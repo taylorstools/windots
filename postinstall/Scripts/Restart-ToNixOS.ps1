@@ -13,13 +13,19 @@
     disabled by default, so it is enabled first. Only works while rEFInd keeps
     PreviousBoot in NVRAM (use_nvram true).
 
+    -NoRestart only sets the next boot: Start-Phase1.ps1 uses it to have rEFInd start
+    Windows (-EntryName Microsoft) at the reboot into Phase 2.
+
 .EXAMPLE
     & "$env:ProgramData\WinDots\Scripts\Restart-ToNixOS.ps1"
+
+.EXAMPLE
+    & "$env:ProgramData\WinDots\Scripts\Restart-ToNixOS.ps1" -EntryName "Microsoft" -NoRestart
 
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-03
+    Last Updated: 2026-12-18
 
     Verify the byte layout against the NixOS side before trusting it: on NixOS,
     hexdump -C /sys/firmware/efi/efivars/PreviousBoot-36d08fa7-cf0b-42f5-8f14-68df73ed3740
@@ -27,7 +33,8 @@
     (UTF-16LE name, 20 00, 00 00) is what $Data must match.
 #>
 param(
-    [string]$EntryName = "NixOS"
+    [string]$EntryName = "NixOS",
+    [switch]$NoRestart
 )
 
 Add-Type -TypeDefinition @"
@@ -74,4 +81,6 @@ catch {
     throw "Couldn't set rEFInd's PreviousBoot variable: $($_.Exception.Message)"
 }
 
-Restart-Computer -Force
+if (-not $NoRestart) {
+    Restart-Computer -Force
+}

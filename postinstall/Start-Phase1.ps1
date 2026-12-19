@@ -35,6 +35,9 @@
     - the Terminal (Admin) and PowerShell ISE (Admin) tasks and shortcuts, Boot to NixOS
       on rEFInd dual-boot PCs (all started through WinDotsLauncher.exe, built here), and
       the NAS auto-mount logon task,
+    - on those PCs, rEFInd first in the boot order and set to start Windows next, so Phase 2
+      boots through it and BitLocker records that boot path (no recovery key prompt at the
+      first boot through rEFInd),
     - the wallpapers repo (wallpapers and account picture), the account picture, a daily
       task that keeps both current, the desktop slideshow (set at the next sign-in) and a
       logon task that keeps the lock screen picture the same as the wallpaper.
@@ -621,6 +624,38 @@ public static class WinDotsAppHive {
     [WinDotsAppHive]::SetValue($Path, "LocalState", "GhostFile", 0x5F5E10B, $Data)
 }
 
+function Get-FirmwareBootEntry {
+    <#
+    .SYNOPSIS
+        The firmware's boot entries (bcdedit /enum firmware), one object each.
+
+    .DESCRIPTION
+        bcdedit writes one block per entry, separated by blank lines: a title, a dashed
+        line, then "name   value" lines (identifier, device, path, description...). Only
+        the first line of a value is kept: the ones that go on over more lines
+        (displayorder) aren't needed here.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $Output = & {
+        $ErrorActionPreference = "Continue"
+        & bcdedit.exe /enum firmware 2>$null
+    }
+
+    if ($LASTEXITCODE -ne 0) { return }
+
+    ($Output -join "`n") -split "`n\s*`n" | ForEach-Object {
+        $Entry = [ordered]@{}
+
+        $_ -split "`n" | Select-Object -Skip 2 | ForEach-Object {
+            if ($_ -match '^(\w+)\s+(.+)$') { $Entry[$Matches[1]] = $Matches[2].Trim() }
+        }
+
+        if ($Entry.Contains("identifier")) { [pscustomobject]$Entry }
+    }
+}
+
 #endregion Functions
 
 #region Registry settings
@@ -1089,12 +1124,11 @@ Get-ChildItem -LiteralPath $StartMenu, (Join-Path $env:APPDATA "Microsoft\Window
     Remove-Path
 
 # Only on dual-boot PCs whose firmware boots rEFInd
-$Firmware = & {
-    $ErrorActionPreference = "Continue"
-    & bcdedit.exe /enum firmware 2>$null
-}
+$Refind = Get-FirmwareBootEntry |
+    Where-Object { $_.description -match "rEFInd" -or $_.path -match "\\refind\\" } |
+    Select-Object -First 1
 
-if ($Firmware -match "rEFInd") {
+if ($Refind) {
     Write-Section "rEFInd found. Creating Boot to NixOS..."
 
     $RestartScript = Save-WinDotsTaskScript -Name "Restart-ToNixOS.ps1"
@@ -1114,6 +1148,39 @@ if ($Firmware -match "rEFInd") {
         -Arguments "/task `"\WinDots\Boot to NixOS`"" `
         -IconLocation $NixIconLocation `
         -Description "Restart into NixOS"
+
+    # rEFInd first in the boot order, so Phase 2 starts through it and BitLocker, turned on
+    # there, records that boot path. Otherwise it records Windows Boot Manager's, and the
+    # first boot through rEFInd afterwards asks for the recovery key ("Secure Boot policy
+    # has unexpectedly changed": rEFInd is signed by another certificate, which PCR 7
+    # records). Not when its partition is gone (bcdedit then shows no partition=): a
+    # reinstall can wipe the partition rEFInd was on and leave its entry behind.
+    if ($Refind.device -like "partition=*") {
+        Write-Section "Putting rEFInd first in the boot order, so BitLocker records booting through it..."
+
+        & bcdedit.exe /set "{fwbootmgr}" displayorder $Refind.identifier /addfirst | Out-Null
+
+        if ($LASTEXITCODE -eq 0) {
+            Write-Step "rEFInd ($($Refind.description)) is first." -TextColor Green
+
+            # rEFInd preselects the last entry booted, which may be NixOS: the reboot into
+            # Phase 2 has to start Windows. Its Windows entry is titled "Microsoft EFI boot
+            # from ...", and any part of a title matches.
+            try {
+                & $RestartScript -EntryName "Microsoft" -NoRestart
+                Write-Step "rEFInd starts Windows on the next boot." -TextColor Green
+            }
+            catch {
+                Write-Step "Could not set rEFInd's next boot ($($_.Exception.Message)); pick Windows in rEFInd after the reboot." -TextColor Yellow
+            }
+        }
+        else {
+            Write-Step "bcdedit couldn't change the boot order (exit code $LASTEXITCODE); BitLocker will record Windows Boot Manager's boot path." -TextColor Yellow
+        }
+    }
+    else {
+        Write-Step "rEFInd's boot entry points at a partition that isn't there; the boot order is left alone." -TextColor Yellow
+    }
 }
 
 Write-Section "Registering the NAS auto-mount task..."
