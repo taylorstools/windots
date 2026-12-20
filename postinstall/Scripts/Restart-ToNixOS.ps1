@@ -14,23 +14,22 @@
     PreviousBoot in NVRAM (use_nvram true).
 
     -NoRestart only sets the next boot: Start-Phase1.ps1 uses it to have rEFInd start
-    Windows (-EntryName Microsoft) at the reboot into Phase 2.
+    Windows (-EntryName Windows) at the reboot into Phase 2.
 
 .EXAMPLE
     & "$env:ProgramData\WinDots\Scripts\Restart-ToNixOS.ps1"
 
 .EXAMPLE
-    & "$env:ProgramData\WinDots\Scripts\Restart-ToNixOS.ps1" -EntryName "Microsoft" -NoRestart
+    & "$env:ProgramData\WinDots\Scripts\Restart-ToNixOS.ps1" -EntryName "Windows" -NoRestart
 
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-18
+    Last Updated: 2026-12-20
 
-    Verify the byte layout against the NixOS side before trusting it: on NixOS,
-    hexdump -C /sys/firmware/efi/efivars/PreviousBoot-36d08fa7-cf0b-42f5-8f14-68df73ed3740
-    after booting Windows. The first 4 bytes are efivarfs' attribute header; the rest
-    (UTF-16LE name, 20 00, 00 00) is what $Data must match.
+    What rEFInd itself writes, read back on a dual-boot PC (Dec 2026) after picking Windows:
+    the entry's title in UTF-16LE and a NUL, "Boot Windows from disk-main-ESP" (titles are
+    "Boot <menuentry> from <ESP label>"). $Data is the same, with the entry name alone.
 #>
 param(
     [string]$EntryName = "NixOS",
@@ -69,8 +68,8 @@ public static class FirmwareVar {
 try {
     [FirmwareVar]::EnablePrivilege("SeSystemEnvironmentPrivilege")
 
-    # UTF-16LE entry name + trailing space + NUL, same payload rEFInd writes
-    $Data = [System.Text.Encoding]::Unicode.GetBytes("$EntryName " + [char]0)
+    # UTF-16LE entry name + NUL, as rEFInd writes a title
+    $Data = [System.Text.Encoding]::Unicode.GetBytes($EntryName + [char]0)
 
     # Attributes 7 = non-volatile | boot service | runtime access
     if (-not [FirmwareVar]::SetFirmwareEnvironmentVariableEx("PreviousBoot", "{36d08fa7-cf0b-42f5-8f14-68df73ed3740}", $Data, $Data.Length, 7)) {

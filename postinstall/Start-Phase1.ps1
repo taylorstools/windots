@@ -54,7 +54,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-18
+    Last Updated: 2026-12-20
 
     Requires Windows PowerShell 5.1, run elevated, with WinDots.psm1 imported.
 #>
@@ -1164,10 +1164,12 @@ if ($Refind) {
             Write-Step "rEFInd ($($Refind.description)) is first." -TextColor Green
 
             # rEFInd preselects the last entry booted, which may be NixOS: the reboot into
-            # Phase 2 has to start Windows. Its Windows entry is titled "Microsoft EFI boot
-            # from ...", and any part of a title matches.
+            # Phase 2 has to start Windows. NixOS's refind.conf has a manual menuentry
+            # "Windows", which rEFInd titles "Boot Windows from <ESP label>", and any part of
+            # a title matches. (An entry rEFInd finds by scanning would be "Microsoft EFI
+            # boot from ...", which this doesn't match.)
             try {
-                & $RestartScript -EntryName "Microsoft" -NoRestart
+                & $RestartScript -EntryName "Windows" -NoRestart
                 Write-Step "rEFInd starts Windows on the next boot." -TextColor Green
             }
             catch {
