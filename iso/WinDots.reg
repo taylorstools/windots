@@ -355,6 +355,12 @@ Windows Registry Editor Version 5.00
 "HibernateEnabled"=dword:00000000
 "HibernateEnabledDefault"=dword:00000000
 
+; "Change brightness based on content" (Settings > Display > Brightness) Off: no dimming or
+; contrast changes with what's on screen. Missing, it's On battery only. Found by switching
+; it in Settings on a laptop (Dec 2026); 0 is the only value seen
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers]
+"CABCOption"=dword:00000000
+
 ; No NTFS last-access timestamps (user-managed, disabled)
 [HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem]
 "NtfsDisableLastAccessUpdate"=dword:80000001
