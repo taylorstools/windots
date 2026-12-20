@@ -62,7 +62,7 @@
 .NOTES
     Author      : taylorstools
     Created     : 2026-12-03
-    Last Updated: 2026-12-18
+    Last Updated: 2026-12-20
 
     Logs to ProgramData\WinDots\Logs\Phase2 <time>.log. The recovery password is written
     straight to the console (and to its own file, if saved), so it is not in the log.
@@ -1218,13 +1218,13 @@ function Save-RecoveryPasswordFile {
 
     .DESCRIPTION
         The dialog opens in InitialFolder (the NAS share) when it can be reached, otherwise
-        in Documents, with a file name like the one Windows itself saves (BitLocker Recovery
-        Key <key ID>.txt) and the PC's model first, since every WinDots PC has the same
-        name. The file holds the computer name, model, serial and each key with its ID.
-        Windows signs in to the NAS with this account's password, as the NAS task does. If
-        the file can't be written, the dialog opens again. Returns the path it saved to, or
-        nothing when the dialog was cancelled. Needs an STA thread, which powershell.exe 5.1
-        uses by default.
+        in Documents, with the file name "<PC name> BitLocker Recovery Key <key ID>
+        <MM-dd-yyyy>.txt" (the key ID without its braces, the date it's saved, and the PC
+        name as Setup set it, TaylorPC, not the upper-case COMPUTERNAME). The file holds the
+        computer name, model, serial and each key with its ID. Windows signs in to the NAS
+        with this account's password, as the NAS task does. If the file can't be written,
+        the dialog opens again. Returns the path it saved to, or nothing when the dialog was
+        cancelled. Needs an STA thread, which powershell.exe 5.1 uses by default.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -1240,6 +1240,11 @@ function Save-RecoveryPasswordFile {
     $Model  = (Get-CimInstance -ClassName Win32_ComputerSystem).Model
     $Serial = (Get-CimInstance -ClassName Win32_BIOS).SerialNumber
 
+    # The host name keeps the case Setup was given (TaylorPC); COMPUTERNAME is upper case
+    $ComputerName = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters" -Name "Hostname" -ErrorAction SilentlyContinue).Hostname
+
+    if (-not $ComputerName) { $ComputerName = $env:COMPUTERNAME }
+
     $Keys = $Protector | ForEach-Object {
         "Key ID:       $($_.KeyProtectorId)`r`nRecovery key: $($_.RecoveryPassword)"
     }
@@ -1247,7 +1252,7 @@ function Save-RecoveryPasswordFile {
     $Text = @"
 BitLocker recovery key
 
-Computer:     $env:COMPUTERNAME
+Computer:     $ComputerName
 Model:        $Model
 Serial:       $Serial
 Drive:        $env:SystemDrive
@@ -1264,7 +1269,7 @@ The BitLocker recovery screen shows the start of the key ID: use the key whose I
     $Dialog = New-Object System.Windows.Forms.SaveFileDialog -Property @{
         Title            = "Save the BitLocker recovery key"
         InitialDirectory = $StartFolder
-        FileName         = "$Model BitLocker Recovery Key $($Protector[0].KeyProtectorId.Trim('{}')).txt" -replace '[\\/:*?"<>|]', ""
+        FileName         = "$ComputerName BitLocker Recovery Key $($Protector[0].KeyProtectorId.Trim('{}')) $(Get-Date -Format 'MM-dd-yyyy').txt" -replace '[\\/:*?"<>|]', ""
         Filter           = "Text files (*.txt)|*.txt"
         DefaultExt       = "txt"
     }
