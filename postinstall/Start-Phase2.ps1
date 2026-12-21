@@ -1599,8 +1599,8 @@ if ($Failed) {
 }
 
 if ($RecoveryProtectors) {
-    Write-Section "The restart after this one skips the BitLocker PIN; from then on the PIN (your password) is asked before Windows starts."
-    Write-Section "Waiting for BitLocker to finish encrypting $env:SystemDrive\. The PC restarts by itself when it's done."
+    Write-Section "The next restart suspends BitLocker protection. Afterward, BitLocker will prompt for the PIN to boot Windows."
+    Write-Section "Waiting for BitLocker to finish encrypting $env:SystemDrive\."
 
     try {
         Wait-SystemDriveEncryption
@@ -1621,8 +1621,9 @@ if ($RecoveryProtectors) {
     }
 }
 
-Write-Section "Restarting..."
+Write-Section "Restarting in 10 seconds..."
 Stop-WinDotsLog
+Start-Sleep -Seconds 10
 Restart-Computer -Force
 
 #endregion Complete
